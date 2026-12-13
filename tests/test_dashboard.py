@@ -89,3 +89,92 @@ def test_previous_business_day_skips_holidays_and_weekends():
     assert cal.previous_business_day("2026-11-26") == date(2026, 11, 25)   # Thanksgiving
     assert cal.previous_business_day("2026-12-13") == date(2026, 12, 11)   # Sunday
     assert cal.previous_business_day("2026-12-11") == date(2026, 12, 11)   # open day itself
+
+
+# ---------- review fixes ----------
+def test_payload_skips_series_too_short_to_transform():
+    days = pd.bdate_range("2026-11-02", "2026-11-13")
+    raw = {"DGS10": pd.Series(4.0, index=days),
+           "CPIAUCSL": monthly([300.0, 301.0], start="2026-09-01")}   # 2 months: no YoY possible yet
+    payload, missing = bd.build_payload(raw)                         # used to raise IndexError
+    assert "CPIAUCSL" not in payload["series"] and "CPIAUCSL" in missing
+
+
+def test_payload_skips_spreads_whose_legs_never_overlap():
+    raw = {"DGS10": pd.Series(4.0, index=pd.bdate_range("2026-11-02", "2026-11-06")),
+           "DGS2": pd.Series(3.5, index=pd.bdate_range("2026-11-09", "2026-11-13"))}
+    payload, _ = bd.build_payload(raw)
+    assert "T2S10S" not in payload["series"]
+
+
+def test_payload_with_no_usable_data_gives_a_clear_error():
+    with pytest.raises(ValueError, match="No usable observations"):
+        bd.build_payload({})
+
+
+def test_raw_names_drop_transformation_labels():
+    assert ud.raw_name("CPIAUCSL") == "CPI"
+    assert ud.raw_name("PAYEMS") == "Nonfarm Payrolls"
+    assert ud.raw_name("ICSA") == "Initial Jobless Claims"            # raw count, not thousands
+    assert ud.raw_name("GDPC1") == "Real GDP"
+    assert ud.raw_name("DCOILWTICO") == "WTI Crude Oil ($/bbl)"       # untransformed: unchanged
+
+
+def test_snapshot_labels_raw_values_with_raw_names_and_units(tmp_path, monkeypatch):
+    monkeypatch.setattr(ud, "BASE", tmp_path)
+    monkeypatch.setattr(ud, "ARCHIVE", tmp_path / "archive")
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "DGS10", [("2026-12-11", 4.1)])
+    ud.store(con, "CPIAUCSL", [("2026-11-01", 320.5)], {"units": "Index 1982-1984=100"})
+    ud.archive_snapshot(con)
+    snap = pd.read_csv(next((tmp_path / "archive").rglob("*.csv"))).set_index("FRED ID")
+    assert snap.at["CPIAUCSL", "Name"] == "CPI"
+    assert snap.at["CPIAUCSL", "Units"] == "Index 1982-1984=100"
+
+
+def test_refresh_removes_observations_fred_withdrew(tmp_path):
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "DGS10", [("2026-01-02", 4.1), ("2026-01-05", 4.2), ("2026-01-06", 4.3)])
+    ud.store(con, "DGS10", [("2026-01-06", 4.35)], replace_from="2026-01-05")   # Jan 5 now '.'
+    rows = con.execute("SELECT date, value FROM observations ORDER BY date").fetchall()
+    assert rows == [("2026-01-02", 4.1), ("2026-01-06", 4.35)]                  # older history kept
+
+
+def test_update_keeps_cached_data_when_fred_returns_nothing(tmp_path, monkeypatch):
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "DGS10", [("2026-01-02", 4.1)])
+    monkeypatch.setattr(ud, "fred_get", lambda endpoint, *a, **k:
+                        {"seriess": [{}]} if endpoint == "series" else {"observations": []})
+    ud.update_series(con, "DGS10", "key", full=True)
+    assert con.execute("SELECT COUNT(*) FROM observations").fetchone()[0] == 1
+
+
+def test_update_reconciles_the_fetched_window(tmp_path, monkeypatch):
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "DGS10", [("2026-01-02", 4.1), ("2026-01-05", 4.2)])
+    obs = [{"date": "2026-01-02", "value": "4.1"}, {"date": "2026-01-05", "value": "."}]
+    monkeypatch.setattr(ud, "fred_get", lambda endpoint, *a, **k:
+                        {"seriess": [{}]} if endpoint == "series" else {"observations": obs})
+    ud.update_series(con, "DGS10", "key", full=True)
+    assert con.execute("SELECT date FROM observations").fetchall() == [("2026-01-02",)]
+
+
+def test_full_refresh_keeps_history_older_than_fred_publishes(tmp_path, monkeypatch):
+    # FRED keeps only a rolling ~10 years of SP500; older cached rows must survive a --full refresh
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "SP500", [("2010-01-04", 1132.99), ("2016-12-30", 2238.83)])
+    obs = [{"date": "2016-12-29", "value": "2249.26"}, {"date": "2016-12-30", "value": "2238.83"}]
+    monkeypatch.setattr(ud, "fred_get", lambda endpoint, *a, **k:
+                        {"seriess": [{}]} if endpoint == "series" else {"observations": obs})
+    ud.update_series(con, "SP500", "key", full=True)
+    dates = [d for (d,) in con.execute("SELECT date FROM observations ORDER BY date")]
+    assert dates == ["2010-01-04", "2016-12-29", "2016-12-30"]
+
+
+def test_update_reports_latest_date_after_withdrawals(tmp_path, monkeypatch):
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "DGS10", [("2026-01-02", 4.1), ("2026-06-01", 4.2)])
+    monkeypatch.setattr(ud, "fred_get", lambda endpoint, *a, **k: {"seriess": [{}]} if endpoint == "series"
+                        else {"observations": [{"date": "2026-06-01", "value": "."}]})
+    n, latest = ud.update_series(con, "DGS10", "key")
+    assert (n, latest) == (0, "2026-01-02")                  # not the withdrawn 2026-06-01

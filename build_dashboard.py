@@ -78,14 +78,21 @@ def build_payload(raw):
         if sid not in raw or raw[sid].empty:
             missing.append(sid)
             continue
-        s = transform(raw[sid], how)
-        series[sid] = pack(s, name, group, kind, bar=how in ("mom", "qoq_ann"))
+        packed = pack(transform(raw[sid], how), name, group, kind, bar=how in ("mom", "qoq_ann"))
+        if not packed["d"]:          # e.g. too little history for a YoY change yet
+            missing.append(sid)
+            continue
+        series[sid] = packed
 
     for sid, (name, long_leg, short_leg) in DERIVED_SPREADS.items():
         if long_leg in raw and short_leg in raw:
-            spread = (raw[long_leg] - raw[short_leg]).dropna()
-            series[sid] = pack(spread, name, "Curve Spreads", "rate")
+            packed = pack((raw[long_leg] - raw[short_leg]).dropna(), name, "Curve Spreads", "rate")
+            if packed["d"]:          # legs with no overlapping dates give nothing to show
+                series[sid] = packed
 
+    if not series:
+        raise ValueError("No usable observations in the database. Run `python update_data.py` "
+                         "and check that it downloaded data without errors.")
     latest_date = previous_business_day((EPOCH + pd.Timedelta(days=max(d["d"][-1] for d in series.values()))).date())
     latest = (pd.Timestamp(latest_date) - EPOCH).days
     bdays = business_days(START_DATE, latest_date)
@@ -110,7 +117,10 @@ def main():
         sys.exit("No data yet. Run `python update_data.py` first.")
     with sqlite3.connect(DB_PATH) as con:
         raw = load_raw(con)
-    payload, missing = build_payload(raw)
+    try:
+        payload, missing = build_payload(raw)
+    except ValueError as e:
+        sys.exit(str(e))
 
     data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     html = TEMPLATE.read_text(encoding="utf-8").replace("__DASHBOARD_DATA__", data_json)
@@ -120,7 +130,7 @@ def main():
     print(f"Built {output.relative_to(BASE)}  ({len(payload['series'])} series, as of {as_of:%a %m/%d/%y}, "
           f"{output.stat().st_size / 1e6:.1f} MB)")
     if missing:
-        print(f"Not in the database yet (skipped): {', '.join(missing)}")
+        print(f"Skipped (not downloaded yet, or too little history to show): {', '.join(missing)}")
     if "--no-open" not in sys.argv:
         webbrowser.open(output.as_uri())
 

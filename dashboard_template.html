@@ -372,14 +372,17 @@ function change(kind, cur, prev) {
 }
 const chgCell = c => !c ? `<td class="dim">—</td>`
   : `<td class="${c.x === 0 ? "" : c.x > 0 ? "up" : "down"}">${c.t}</td>`;
-// Monthly and quarterly series compare against earlier releases, not calendar days
+// Monthly and quarterly series compare against the same release date `months` calendar months
+// earlier, never "n rows back": a missing release (or a quarterly series' 1M column) shows "—"
+// instead of a change against the wrong period. Same policy as series.py.
 function isLowFreq(id) {
   const d = S[id].d, n = d.length; if (n < 3) return false;
   return (d[n - 1] - d[n - 3]) / 2 > 20;
 }
-function obsBack(id, cur, k) {
-  const s = S[id], i = bisect(s.d, cur.d) - k;
-  return i < 0 ? null : { v: s.v[i], d: s.d[i] };
+function monthsBack(id, cur, months) {
+  const t = new Date(cur.d * DAY); t.setUTCMonth(t.getUTCMonth() - months);
+  const day = Math.round(t.getTime() / DAY), s = S[id], i = bisect(s.d, day);
+  return i >= 0 && s.d[i] === day ? { v: s.v[i], d: s.d[i] } : null;
 }
 // Flags data older than its normal release cadence (e.g. a daily series a week behind)
 function staleness(id, obsDay) {
@@ -481,7 +484,11 @@ function card(parent, title, cls = "") {
 }
 
 function seriesChart(parent, ids, opt = {}) {
-  ids = [].concat(ids).filter(id => S[id]);
+  // Drop missing series together with their labels, so a failed download can't shift every
+  // later label onto the wrong line (e.g. 10Y drawn as "2Y" when DGS2 is absent)
+  const kept = [].concat(ids).map((id, i) => [id, opt.labels ? opt.labels[i] : null]).filter(([id]) => S[id]);
+  ids = kept.map(([id]) => id);
+  const labelOf = (id, i) => kept[i][1] || S[id].n;
   const c = card(parent, opt.title || (ids.length ? S[ids[0]].n : "Not downloaded yet"), opt.cls || "");
   const chartEl = c.querySelector(".chart");
   if (opt.tall) chartEl.classList.add("tall");
@@ -492,7 +499,7 @@ function seriesChart(parent, ids, opt = {}) {
   let bandInfo = null;
   ids.forEach((id, i) => {
     const s = S[id], w = windowOf(id, start, end), x = w.d.map(iso);
-    const name = opt.labels ? opt.labels[i] : s.n;
+    const name = labelOf(id, i);
     if (s.bar) traces.push({ x, y: w.v, name, type: "bar",
       marker: { color: w.v.map(v => v < 0 ? "#B42318" : COLORS[i]) },
       hovertemplate: `%{y:,.1f}<extra>${name}</extra>` });
@@ -518,7 +525,7 @@ function seriesChart(parent, ids, opt = {}) {
     }
   } else {
     sub.innerHTML = ids.map((id, i) => {
-      const cur = valueAt(id, end), name = opt.labels ? opt.labels[i] : S[id].n;
+      const cur = valueAt(id, end), name = labelOf(id, i);
       return `<span><i class="dot" style="background:${COLORS[i]}"></i>${name} <b>${cur ? fmt(S[id].k, cur.v) : "—"}</b></span>`;
     }).join("");
   }
@@ -608,10 +615,10 @@ function renderOverview(main) {
       const mid = st && st.max > st.min ? ((st.mean - st.min) / (st.max - st.min)) * 100 : 50;
       html += `<tr><td class="name">${s.n}</td><td class="lvl">${fmt(s.k, cur.v)}</td><td class="${staleness(id, cur.d) ? "stale" : "dim"}" title="${staleness(id, cur.d) ? "Stale: older than this series' normal release cadence" : "Latest observation"}">${iso(cur.d)}</td>` +
         (isLowFreq(id)
-          ? chgCell(null) + chgCell(change(s.k, cur, obsBack(id, cur, 1))) + chgCell(change(s.k, cur, obsBack(id, cur, 3)))
+          ? chgCell(null) + chgCell(change(s.k, cur, monthsBack(id, cur, 1))) + chgCell(change(s.k, cur, monthsBack(id, cur, 3)))
           : [7, 30, 91].map(n => chgCell(change(s.k, cur, valueAt(id, state.asOf - n)))).join("")) +
         chgCell(change(s.k, cur, valueAt(id, ytdEnd))) +
-        chgCell(change(s.k, cur, isLowFreq(id) ? obsBack(id, cur, 12) : valueAt(id, state.asOf - 365))) +
+        chgCell(change(s.k, cur, isLowFreq(id) ? monthsBack(id, cur, 12) : valueAt(id, state.asOf - 365))) +
         `<td>${z == null ? "—" : `<span class="chip ${zClass(z)}">${z >= 0 ? "+" : ""}${z.toFixed(2)}</span>`}</td>` +
         `<td title="${st ? `min ${fmt(s.k, st.min)} · avg ${fmt(s.k, st.mean)} · max ${fmt(s.k, st.max)}` : ""}">
            <span class="range"><span class="mid" style="left:${mid}%"></span><span class="pt" style="left:${pos}%"></span></span></td></tr>`;

@@ -86,14 +86,19 @@ def last_date(con, series_id):
     return row[0]
 
 
-def store(con, series_id, rows, meta=None):
-    con.executemany("INSERT OR REPLACE INTO observations VALUES (?, ?, ?)",
-                    [(series_id, d, v) for d, v in rows])
-    if meta:
-        con.execute("INSERT OR REPLACE INTO series_meta VALUES (?, ?, ?, ?, ?, ?)",
-                    (series_id, meta.get("title"), meta.get("units"), meta.get("frequency_short"),
-                     meta.get("last_updated"), date.today().isoformat()))
-    con.commit()
+def store(con, series_id, rows, meta=None, replace_from=None):
+    """Upsert rows. With replace_from, the stored rows from that date on are first removed so the
+    fetched window replaces them exactly: an observation FRED has withdrawn (or revised to '.')
+    disappears instead of surviving forever. Delete and insert share one transaction."""
+    with con:
+        if replace_from is not None:
+            con.execute("DELETE FROM observations WHERE series_id = ? AND date >= ?", (series_id, replace_from))
+        con.executemany("INSERT OR REPLACE INTO observations VALUES (?, ?, ?)",
+                        [(series_id, d, v) for d, v in rows])
+        if meta:
+            con.execute("INSERT OR REPLACE INTO series_meta VALUES (?, ?, ?, ?, ?, ?)",
+                        (series_id, meta.get("title"), meta.get("units"), meta.get("frequency_short"),
+                         meta.get("last_updated"), date.today().isoformat()))
 
 
 def update_series(con, series_id, api_key, full=False):
@@ -101,10 +106,23 @@ def update_series(con, series_id, api_key, full=False):
     start = START_DATE if latest is None else \
         (date.fromisoformat(latest) - timedelta(days=REVISION_DAYS)).isoformat()
     meta = fred_get("series", api_key, series_id=series_id)["seriess"][0]
-    rows = parse_observations(fred_get("series/observations", api_key,
-                                       series_id=series_id, observation_start=start))
-    store(con, series_id, rows, meta)
-    return len(rows), rows[-1][0] if rows else latest
+    payload = fred_get("series/observations", api_key, series_id=series_id, observation_start=start)
+    rows = parse_observations(payload)
+    # Reconcile only the dates FRED actually returned (first observation, '.' markers included), and
+    # only once the request has succeeded. Some series are rolling windows (FRED keeps ~10 years of
+    # SP500), so deleting from `start` would erase older history that can never be re-fetched; an
+    # empty response clears nothing, so a FRED hiccup can't wipe the cache either.
+    observations = payload.get("observations") or []
+    first = min((o["date"] for o in observations), default=None)
+    store(con, series_id, rows, meta, replace_from=max(start, first) if first else None)
+    return len(rows), last_date(con, series_id)
+
+
+def raw_name(sid):
+    """Name for the raw value as stored (no transformation): 'CPI YoY' -> 'CPI',
+    'Initial Jobless Claims (K)' -> 'Initial Jobless Claims'. Units come from FRED's metadata."""
+    name, _, _, how = SERIES[sid]
+    return re.sub(r" (YoY|\([^)]*\))$", "", name) if how else name
 
 
 # ---------- Excel / CSV copies ----------
@@ -119,8 +137,7 @@ def export(con):
     wide = obs.pivot(index="date", columns="series_id", values="value").sort_index()
     order = [sid for sid in SERIES if sid in wide.columns]
     wide = wide[order]
-    names = {sid: SERIES[sid][0].replace(" YoY", "").replace(" (MoM, K)", "").replace(" (QoQ Annualized)", "")
-             for sid in order}
+    names = {sid: raw_name(sid) for sid in order}
 
     wide.rename_axis("Date").to_csv(CSV_PATH, date_format="%Y-%m-%d", float_format="%.4f")
 
@@ -173,11 +190,13 @@ def archive_snapshot(con):
           ON o.series_id = m.series_id AND o.date = m.d""", con, params=(as_of.isoformat(),))
     order = {sid: i for i, sid in enumerate(SERIES)}
     snap = snap[snap.series_id.isin(order)].sort_values("series_id", key=lambda c: c.map(order))
-    out = pd.DataFrame({
+    units = dict(con.execute("SELECT series_id, units FROM series_meta").fetchall())
+    out = pd.DataFrame({        # raw values as stored, so raw names and FRED's units (not the dashboard's)
         "As of": as_of.isoformat(),
         "FRED ID": snap.series_id,
-        "Name": snap.series_id.map(lambda s: SERIES[s][0]),
+        "Name": snap.series_id.map(raw_name),
         "Group": snap.series_id.map(lambda s: SERIES[s][1]),
+        "Units": snap.series_id.map(lambda s: units.get(s) or ""),
         "Observation date": snap.date,
         "Value": snap.value.round(4),
     })
