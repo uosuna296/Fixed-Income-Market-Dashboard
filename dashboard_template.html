@@ -1,0 +1,1012 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UO Capital Fixed Income Market Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<style>
+  :root {
+    --navy: #0B2545; --navy-2: #13315C; --gold: #C9A227; --ink: #1F2933; --grey: #5C6B7A;
+    --muted: #8A96A3; --light: #F2F4F7; --line: #E4E7EB; --bg: #F6F7F9; --white: #FFFFFF;
+    --green: #1E7B4A; --red: #B42318; --amber: #B7791F;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 13px/1.45 Inter, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  header { background: var(--navy); color: #fff; padding: 18px 28px 0; border-bottom: 3px solid var(--gold); }
+  .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .brand h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand .firm { color: var(--gold); font-weight: 700; letter-spacing: 0.12em; font-size: 12px; }
+  .brand .meta { color: #A9B8CC; font-size: 12px; }
+  nav { display: flex; gap: 2px; margin-top: 14px; overflow-x: auto; }
+  nav button { background: none; border: 0; color: #C5D0DE; padding: 10px 14px; font: 500 13px Inter, sans-serif;
+               cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -3px; white-space: nowrap; }
+  nav button:hover { color: #fff; }
+  nav button.active { color: #fff; border-bottom-color: var(--gold); }
+  .controls { position: sticky; top: 0; z-index: 10; background: var(--white); border-bottom: 1px solid var(--line);
+              padding: 10px 28px; display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+  .control { display: flex; align-items: center; gap: 8px; }
+  .control label { color: var(--grey); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  input[type=date], select, input[type=number] { font: 13px Inter, sans-serif; color: var(--ink); padding: 5px 8px;
+              border: 1px solid #CBD2D9; border-radius: 6px; background: #fff; }
+  input[type=number] { width: 64px; }
+  .seg { display: inline-flex; border: 1px solid #CBD2D9; border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: #fff; padding: 5px 11px; font: 500 12px Inter, sans-serif; cursor: pointer; color: var(--grey); }
+  .seg button + button { border-left: 1px solid #CBD2D9; }
+  .seg button.on { background: var(--navy); color: #fff; }
+  .btn { border: 1px solid #CBD2D9; background: #fff; border-radius: 6px; padding: 5px 10px; font: 500 12px Inter, sans-serif; cursor: pointer; }
+  .btn:hover { border-color: var(--navy); }
+  .btn.step { padding: 5px 8px; font-size: 10px; color: var(--grey); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .asof-note { font-size: 12px; color: var(--amber); background: #FDF3DC; border-radius: 6px; padding: 3px 9px; display: none; }
+  .asof-note.show { display: inline-block; }
+  .datefield { display: inline-flex; align-items: center; position: relative; }
+  .datefield input[type=text] { width: 132px; font: 500 13px Inter, sans-serif; font-variant-numeric: tabular-nums;
+             padding: 5px 30px 5px 9px; border: 1px solid #CBD2D9; border-radius: 6px; color: var(--ink); }
+  .datefield input[type=text]:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(11,37,69,0.12); }
+  .datefield.bad input[type=text] { border-color: var(--red); box-shadow: 0 0 0 3px rgba(180,35,24,0.12); }
+  .datefield .cal { position: absolute; right: 4px; border: 0; background: none; cursor: pointer; color: var(--grey);
+             font-size: 13px; padding: 2px 4px; border-radius: 4px; }
+  .datefield .cal:hover { background: var(--light); color: var(--navy); }
+  .datefield input[type=date] { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+  .asof-note.error { color: var(--red); background: #FDE7E5; }
+  .btn.reset { margin-left: auto; background: var(--navy); color: #fff; border-color: var(--navy); font-weight: 600; padding: 7px 14px; }
+  .btn.reset:hover { background: var(--navy-2); }
+  .btn.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .btn.primary:hover { background: var(--navy-2); }
+  .btn.mini { padding: 3px 7px; font-size: 11px; }
+  .expand { border: 1px solid transparent; background: none; color: var(--muted); border-radius: 6px; padding: 3px 7px;
+            font: 500 12px Inter, sans-serif; cursor: pointer; white-space: nowrap; }
+  .expand:hover { color: var(--navy); border-color: var(--line); background: var(--light); }
+  .card h3.clickable { cursor: pointer; } .card h3.clickable:hover { text-decoration: underline; text-decoration-color: var(--gold); }
+  .card-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .presets { display: inline-flex; gap: 3px; }
+  .modal { position: fixed; inset: 0; background: rgba(11,37,69,0.55); z-index: 50; display: none; align-items: center; justify-content: center; padding: 24px; }
+  .modal.open { display: flex; }
+  .modal-box { background: #fff; border-radius: 12px; width: min(1400px, 100%); max-height: 100%; display: flex; flex-direction: column;
+               padding: 18px 22px 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+  .modal-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; border-bottom: 3px solid var(--gold); padding-bottom: 10px; }
+  .modal-head h2 { margin: 2px 0 0; font-size: 20px; color: var(--navy); }
+  .firm-sm { color: var(--gold); font-weight: 700; letter-spacing: 0.12em; font-size: 11px; }
+  .modal-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn.close { font-size: 14px; }
+  #m-chart { height: min(68vh, 640px); margin-top: 10px; }
+  .modal-foot { color: var(--muted); font-size: 11px; padding-top: 6px; }
+  main { padding: 20px 28px 40px; max-width: 1600px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }
+  .grid.two { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+  .card { background: var(--white); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 6px; min-width: 0; }
+  .card.wide { grid-column: 1 / -1; }
+  .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .card h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--navy); }
+  .card-sub { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; color: var(--grey); font-size: 12px; margin-top: 4px; }
+  .card-sub .big { font-size: 18px; font-weight: 700; color: var(--ink); }
+  .chart { height: 270px; margin-top: 6px; }
+  .chart.tall { height: 360px; }
+  .empty { height: 100%; display: grid; place-items: center; color: var(--muted); }
+  .chip { padding: 1px 8px; border-radius: 999px; background: var(--light); color: var(--grey); font-weight: 600; font-size: 11px; }
+  .chip.warm { background: #FDF3DC; color: var(--amber); }
+  .chip.hot { background: #FDE7E5; color: var(--red); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .section-title { margin: 26px 0 10px; font-size: 12px; font-weight: 700; color: var(--grey); text-transform: uppercase; letter-spacing: 0.08em; }
+  .section-title:first-child { margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: right; font-size: 11px; font-weight: 600; color: var(--grey); text-transform: uppercase; letter-spacing: 0.05em;
+       padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  tr.group td { background: var(--light); font-weight: 700; color: var(--navy); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+  td.name { font-weight: 500; }
+  td.lvl { font-weight: 700; }
+  td.dim { color: var(--muted); font-size: 12px; }
+  td.stale, .stale-text { color: var(--amber); font-weight: 600; }
+  .chip.stale { background: #FDF3DC; color: var(--amber); }
+  .banner { background: #FDE7E5; color: var(--red); padding: 10px 28px; font-weight: 600; border-bottom: 1px solid #F5C2BC; }
+  details.method { max-width: 1600px; margin: 0 auto 10px; padding: 0 28px; color: var(--grey); font-size: 12px; }
+  details.method summary { cursor: pointer; font-weight: 600; color: var(--navy); padding: 6px 0; }
+  details.method ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.55; }
+  .up { color: var(--ink); } .up::before { content: "▲ "; color: var(--green); font-size: 9px; }
+  .down { color: var(--ink); } .down::before { content: "▼ "; color: var(--red); font-size: 9px; }
+  .range { position: relative; width: 120px; height: 6px; background: var(--light); border-radius: 3px; display: inline-block; vertical-align: middle; }
+  .range .mid { position: absolute; top: -3px; width: 1px; height: 12px; background: var(--muted); }
+  .range .pt { position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--navy); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--navy); }
+  .table-wrap { overflow-x: auto; }
+  .inputs { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0 12px; }
+  .inputs .control { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .inputs .control.valuation { min-width: 360px; align-items: stretch; }
+  .valuation input[type=range] { width: 100%; accent-color: var(--navy); margin: 2px 0 0; }
+  .val-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .val-read { font-size: 12px; color: var(--ink); font-weight: 600; }
+  .ratios { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+  .ratios span { font-size: 11px; color: var(--grey); background: var(--light); border-radius: 5px; padding: 2px 6px; font-variant-numeric: tabular-nums; }
+  .ratios b { color: var(--ink); }
+  td.best { background: #E8F3EC; color: var(--green); font-weight: 700; }
+  .note { color: var(--grey); font-size: 12px; background: var(--light); border-radius: 8px; padding: 10px 14px; margin: 14px 0 6px; }
+  .note b { color: var(--ink); }
+  footer { color: var(--muted); font-size: 11px; padding: 0 28px 30px; max-width: 1600px; margin: 0 auto; }
+  @media (max-width: 640px) {
+    header, .controls, main, footer { padding-left: 16px; padding-right: 16px; }
+    .grid, .grid.two { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div>
+      <div class="firm">UO CAPITAL</div>
+      <h1>Fixed Income Market Dashboard</h1>
+    </div>
+    <div class="meta" id="meta"></div>
+  </div>
+  <nav id="tabs"></nav>
+</header>
+
+<div class="controls">
+  <div class="control">
+    <label>As of</label>
+    <button class="btn step" id="prev" title="Previous SIFMA business day">◀</button>
+    <span id="asof-pick"></span>
+    <button class="btn step" id="next" title="Next SIFMA business day">▶</button>
+    <button class="btn" id="latest">Latest</button>
+    <span class="asof-note" id="asof-note"></span>
+  </div>
+  <div class="control">
+    <label>Lookback</label>
+    <div class="seg" id="lookback"></div>
+  </div>
+  <div class="control">
+    <label>Show</label>
+    <div class="seg" id="bands">
+      <button data-band="avg" title="Average over the lookback window">Average</button>
+      <button data-band="sd1" title="Average plus or minus 1 standard deviation">±1 Std Dev</button>
+      <button data-band="sd2" title="Average plus or minus 2 standard deviations">±2 Std Dev</button>
+    </div>
+  </div>
+  <button class="btn reset" id="reset-all" title="Reset dates, lookback, bands, comparisons and inputs on every chart">↺ Reset all</button>
+</div>
+
+<div class="modal" id="modal" aria-hidden="true">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div><div class="firm-sm">UO CAPITAL</div><h2 id="m-title"></h2><div class="card-sub" id="m-sub"></div></div>
+      <div class="modal-actions">
+        <button class="btn" data-export="csv">⬇ CSV</button>
+        <button class="btn" data-export="png">⬇ PNG</button>
+        <button class="btn primary" data-export="pptx">PowerPoint slide</button>
+        <button class="btn primary" data-export="pdf">PDF slide</button>
+        <button class="btn close" id="m-close" title="Close (Esc)">✕</button>
+      </div>
+    </div>
+    <div id="m-chart"></div>
+    <div class="modal-foot" id="m-foot"></div>
+  </div>
+</div>
+
+<div id="banner"></div>
+<main id="main"></main>
+<details class="method">
+  <summary>Methodology and data notes</summary>
+  <ul>
+    <li><b>Observation dates.</b> Series update on different schedules (Treasuries daily with a one-day lag, the dollar index weekly, CPI monthly). Each chart and table row shows the date of its latest observation on or before the as-of date; amber "stale" flags mark data older than its normal release cadence.</li>
+    <li><b>Revisions and history.</b> History reflects the latest published (revised) values from FRED, not the values known on each past date, and a release appears on its reference date rather than its publication date. Past as-of views are therefore approximate (no point-in-time vintages).</li>
+    <li><b>Calculations.</b> Year-over-year, month-over-month and quarterly changes compare the same calendar periods; a missing release (e.g. October 2025 CPI) leaves a gap rather than comparing the wrong months. Bands and z-scores use the selected lookback ending on the as-of date.</li>
+    <li><b>Modeled, not observed.</b> FRED has no municipal curve: muni yields are a ratio × the Treasury yield at each tenor, with the ratio set by the rich-to-cheap slider between illustrative historical levels. Corporate yields add one ICE BofA index spread to every tenor (no spread term structure). State tax rates are illustrative top marginal presets for 18 jurisdictions and can be overridden.</li>
+    <li><b>Data rights.</b> FRED data from the Federal Reserve Bank of St. Louis; ICE BofA index data © ICE Data Indices, LLC and subject to its redistribution terms. The MIT license covers this software only, not third-party data.</li>
+  </ul>
+</details>
+<footer>
+  Source: Federal Reserve Bank of St. Louis (FRED). ICE BofA spreads © ICE Data Indices, LLC, via FRED.
+  Average and standard-deviation bands and z-scores use the selected lookback window ending on the as-of date.
+  Click any chart title or Expand to open it on its own and export it as CSV, PNG, or a PowerPoint or PDF slide.
+  As-of dates follow the SIFMA US bond market calendar.
+  For internal discussion only; not investment advice. UO Capital is a fictional firm.
+</footer>
+
+<script id="dashboard-data" type="application/json">__DASHBOARD_DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById("dashboard-data").textContent);
+const S = D.series;
+const DAY = 86400000;
+const COLORS = ["#0B2545", "#C9A227", "#3E6C9C", "#8DA9C4", "#5C6B7A", "#E3C86F", "#13315C"];
+const LOOKBACK = { "YTD": null, "1Y": 365, "3Y": 1096, "5Y": 1826, "10Y": 3653, "Max": 1e6 };
+const CONFIG = { displaylogo: false, responsive: true,
+                 modeBarButtonsToRemove: ["select2d", "lasso2d", "autoScale2d", "toggleSpikelines"] };
+
+const DEFAULTS = () => ({ asOf: D.latest, lookback: "5Y", bands: { avg: true, sd1: true, sd2: true },
+                          compare: null, explore: "DGS10", at: null });
+const state = Object.assign({ tab: "overview" }, DEFAULTS());
+
+// ---------- Helpers ----------
+const iso = d => new Date(d * DAY).toISOString().slice(0, 10);
+const fromIso = s => Math.round(Date.parse(s + "T00:00:00Z") / DAY);
+const nice = d => new Date(d * DAY).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+
+function bisect(arr, x) {            // last index with arr[i] <= x, or -1
+  let lo = 0, hi = arr.length - 1, ans = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans;
+}
+function valueAt(id, day) {
+  const s = S[id]; if (!s) return null;
+  const i = bisect(s.d, day);
+  return i < 0 ? null : { v: s.v[i], d: s.d[i] };
+}
+function windowOf(id, start, end) {
+  const s = S[id]; if (!s) return { d: [], v: [] };
+  const a = bisect(s.d, start - 1) + 1, b = bisect(s.d, end) + 1;
+  return { d: s.d.slice(a, b), v: s.v.slice(a, b) };
+}
+const startDay = () => state.lookback === "YTD"                // YTD: from the prior year-end
+  ? Date.UTC(new Date(state.asOf * DAY).getUTCFullYear() - 1, 11, 31) / DAY
+  : state.asOf - LOOKBACK[state.lookback];
+
+// ---------- SIFMA business days ----------
+const BD = D.bdays;
+const snapBD = day => { const i = bisect(BD, day); return i < 0 ? BD[0] : BD[i]; };   // on or before
+function closedReason(day) {
+  if (D.holidays[day]) return `${D.holidays[day]} (SIFMA holiday)`;
+  const wd = new Date(day * DAY).getUTCDay();
+  return wd === 0 ? "a Sunday" : wd === 6 ? "a Saturday" : "not a SIFMA business day";
+}
+const BDSET = new Set(BD);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ymd = day => { const t = new Date(day * DAY); return [t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()]; };
+// ---------- Typed date field (MM/DD/YYYY) ----------
+const fmtUS = day => { const [y, m, d] = ymd(day); return `${String(m + 1).padStart(2, "0")}/${String(d).padStart(2, "0")}/${y}`; };
+function parseUS(text) {             // accepts 12/11/2026, 12/11/26, 12-11-2026, 12112026, 121126, 1/5/2026
+  const t = text.trim();
+  const m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})$/) || t.match(/^(\d{2})(\d{2})(\d{4}|\d{2})$/);
+  if (!m) return null;
+  let [, mo, d, y] = m.map(Number);
+  if (y < 100) y += 2000;
+  const ms = Date.UTC(y, mo - 1, d), chk = new Date(ms);
+  if (chk.getUTCMonth() !== mo - 1 || chk.getUTCDate() !== d) return null;     // e.g. 02/30
+  return ms / DAY;
+}
+// onPick(businessDay, requestedDay) runs only when the user presses Enter, leaves the box, or uses the calendar.
+function dateField(value, onPick, { onError = () => {}, title = "Type a date as MM/DD/YYYY and press Enter" } = {}) {
+  const wrap = el("span", "datefield");
+  const box = el("input"); box.type = "text"; box.value = fmtUS(value); box.title = title;
+  box.placeholder = "MM/DD/YYYY"; box.inputMode = "numeric"; box.maxLength = 10; box.autocomplete = "off";
+  const cal = el("button", "cal", "📅"); cal.type = "button"; cal.title = "Pick from a calendar";
+  const native = el("input"); native.type = "date"; native.tabIndex = -1;
+  native.min = iso(BD[0]); native.max = iso(D.latest);
+  wrap.append(box, cal, native);
+
+  let committed = fmtUS(value);
+  function commit() {
+    if (box.value.trim() === committed) { wrap.classList.remove("bad"); return; }
+    const req = parseUS(box.value);
+    if (req == null) { wrap.classList.add("bad"); onError(`"${box.value}" isn't a date. Use MM/DD/YYYY, e.g. 12/11/2026.`); return; }
+    if (req < BD[0] || req > D.latest) {
+      wrap.classList.add("bad");
+      onError(`Data runs from ${fmtUS(BD[0])} to ${fmtUS(D.latest)}.`);
+      return;
+    }
+    wrap.classList.remove("bad");
+    const day = snapBD(req);
+    committed = fmtUS(day);
+    onPick(day, req);
+  }
+  box.addEventListener("input", e => {                      // add slashes as you type: 12 -> 12/, 12/11 -> 12/11/
+    wrap.classList.remove("bad");
+    if (e.inputType && e.inputType.startsWith("delete")) return;
+    let v = box.value.replace(/[^\d\/]/g, "").replace(/\/+/g, "/");
+    if (/^\d{2}$/.test(v) || /^\d{1,2}\/\d{2}$/.test(v)) v += "/";
+    if (/^\d{3,}$/.test(v) && v.length <= 8 && !/^\d{6}$|^\d{8}$/.test(v)) v = v.slice(0, 2) + "/" + v.slice(2);
+    box.value = v.slice(0, 10);
+  });
+  box.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); commit(); }
+    else if (e.key === "Escape") { box.value = committed; wrap.classList.remove("bad"); box.blur(); }
+    else if (e.key === "ArrowUp" || e.key === "ArrowDown") {   // step one business day
+      e.preventDefault();
+      const cur = parseUS(committed), i = bisect(BD, cur) + (e.key === "ArrowUp" ? 1 : -1);
+      if (i >= 0 && i < BD.length && BD[i] <= D.latest) { committed = fmtUS(BD[i]); box.value = committed; onPick(BD[i], BD[i]); }
+    }
+  });
+  box.addEventListener("blur", commit);
+  box.addEventListener("focus", () => box.select());
+  cal.onclick = () => {
+    native.value = iso(parseUS(committed) ?? value);
+    try { native.showPicker(); } catch (_) { native.focus(); native.click(); }
+  };
+  native.addEventListener("change", () => {               // fires once a full date is picked in the calendar
+    if (!native.value) return;
+    box.value = fmtUS(fromIso(native.value));
+    commit();
+  });
+  return wrap;
+}
+
+function setAsOf(day, requested = null) {
+  const target = snapBD(Math.min(day, D.latest));
+  const note = document.getElementById("asof-note");
+  if (requested != null && requested !== target && requested <= D.latest && !BDSET.has(requested)) {
+    note.textContent = `${nice(requested)} is ${closedReason(requested)}. Showing ${nice(target)}.`;
+    note.classList.remove("error"); note.classList.add("show");
+  } else note.classList.remove("show", "error");
+  state.asOf = target;
+  render();
+}
+
+function stats(v) {
+  const n = v.length; if (n < 3) return null;
+  let sum = 0, min = Infinity, max = -Infinity;
+  for (const x of v) { sum += x; if (x < min) min = x; if (x > max) max = x; }
+  const mean = sum / n;
+  let ss = 0; for (const x of v) ss += (x - mean) ** 2;
+  return { mean, sd: Math.sqrt(ss / (n - 1)), min, max };
+}
+
+function fmt(kind, v) {
+  if (v == null || isNaN(v)) return "—";
+  if (kind === "rate") return v.toFixed(2) + "%";
+  if (kind === "pct") return v.toFixed(1) + "%";
+  if (kind === "count") return Math.round(v).toLocaleString() + "K";
+  if (kind === "level") return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return v.toFixed(2);
+}
+function fmtSd(kind, sd) {
+  if (kind === "rate") return (sd * 100).toFixed(0) + " bp";
+  if (kind === "pct") return sd.toFixed(2) + " pp";
+  return fmt(kind, sd);
+}
+function change(kind, cur, prev) {
+  if (!cur || !prev || cur.d === prev.d) return null;
+  const a = cur.v, b = prev.v; let x, t;
+  let dp;
+  if (kind === "rate") { x = (a - b) * 100; dp = 0; t = " bp"; }
+  else if (kind === "pct") { x = a - b; dp = 2; t = " pp"; }
+  else if (kind === "level") { x = (a / b - 1) * 100; dp = 1; t = "%"; }
+  else if (kind === "count") { x = a - b; dp = 0; t = "K"; }
+  else { x = a - b; dp = 2; t = ""; }
+  const r = Number(x.toFixed(dp));
+  return { x: r, t: Math.abs(r).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) + t };
+}
+const chgCell = c => !c ? `<td class="dim">—</td>`
+  : `<td class="${c.x === 0 ? "" : c.x > 0 ? "up" : "down"}">${c.t}</td>`;
+// Monthly and quarterly series compare against earlier releases, not calendar days
+function isLowFreq(id) {
+  const d = S[id].d, n = d.length; if (n < 3) return false;
+  return (d[n - 1] - d[n - 3]) / 2 > 20;
+}
+function obsBack(id, cur, k) {
+  const s = S[id], i = bisect(s.d, cur.d) - k;
+  return i < 0 ? null : { v: s.v[i], d: s.d[i] };
+}
+// Flags data older than its normal release cadence (e.g. a daily series a week behind)
+function staleness(id, obsDay) {
+  const d = S[id].d, n = d.length;
+  const gaps = []; for (let i = Math.max(1, n - 12); i < n; i++) gaps.push(d[i] - d[i - 1]);
+  gaps.sort((a, b) => a - b);
+  const typical = gaps.length ? gaps[gaps.length >> 1] : 1;
+  return state.asOf - obsDay > Math.max(5, 2.5 * typical);
+}
+const zClass = z => Math.abs(z) >= 2 ? "hot" : Math.abs(z) >= 1 ? "warm" : "";
+
+function baseLayout(extra = {}) {
+  return Object.assign({
+    margin: { l: 52, r: 14, t: 8, b: 30 }, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
+    font: { family: "Inter, -apple-system, Helvetica, Arial, sans-serif", size: 11, color: "#5C6B7A" },
+    hovermode: "x unified", hoverlabel: { bgcolor: "#fff", bordercolor: "#E4E7EB", font: { color: "#1F2933" } },
+    xaxis: { showgrid: false, linecolor: "#CBD2D9", ticks: "outside", tickcolor: "#CBD2D9",
+             hoverformat: "%b %d, %Y",
+             tickformatstops: [{ dtickrange: [null, "M1"], value: "%b %d" },       // zoomed in: "Oct 15"
+                               { dtickrange: ["M1", null], value: "%b %y" }] },    // otherwise: "Sep 19"
+    yaxis: { gridcolor: "#EEF0F3", zerolinecolor: "#CBD2D9", automargin: true, tickformat: ",~f" },  // 5,000 not 5000
+    legend: { orientation: "h", y: 1.12, x: 0, font: { size: 11 } }, showlegend: false,
+  }, extra);
+}
+const band = (x0, x1, y0, y1, color) => ({ type: "rect", xref: "x", yref: "y", x0, x1, y0, y1,
+  fillcolor: color, line: { width: 0 }, layer: "below" });
+const hline = (x0, x1, y, dash = "dot") => ({ type: "line", xref: "x", yref: "y", x0, x1, y0: y, y1: y,
+  line: { color: "#B7791F", width: 1, dash }, layer: "below" });
+
+// Average and standard-deviation bands, labelled at the right edge
+function drawBands(shapes, annotations, b) {
+  const show = state.bands, lab = (y, text) => annotations.push({ x: b.x1, y, xref: "x", yref: "y", text,
+    showarrow: false, xanchor: "right", yanchor: "bottom", font: { size: 9, color: "#B7791F" },
+    bgcolor: "rgba(255,255,255,0.8)", borderpad: 1 });
+  if (show.sd2) {
+    shapes.push(band(b.x0, b.x1, b.mean - 2 * b.sd, b.mean + 2 * b.sd, "rgba(201,162,39,0.07)"));
+    lab(b.mean + 2 * b.sd, "+2 std dev"); lab(b.mean - 2 * b.sd, "−2 std dev");
+  }
+  if (show.sd1) {
+    shapes.push(band(b.x0, b.x1, b.mean - b.sd, b.mean + b.sd, "rgba(201,162,39,0.15)"));
+    lab(b.mean + b.sd, "+1 std dev"); lab(b.mean - b.sd, "−1 std dev");
+  }
+  if (show.avg) { shapes.push(hline(b.x0, b.x1, b.mean)); lab(b.mean, "Average"); }
+}
+
+// Plot into a card and make it openable on its own (title click or the Expand button)
+// Fit the y-axis to the data actually in view (bands can extend past it), and refit on zoom/pan.
+function visibleYRange(gd) {
+  const xr = gd.layout.xaxis && gd.layout.xaxis.range;
+  const [x0, x1] = xr && !gd.layout.xaxis.autorange ? xr.map(String) : [null, null];
+  let lo = Infinity, hi = -Infinity, hasBar = false;
+  for (const t of gd.data) {
+    if (t.visible === "legendonly") continue;
+    hasBar = hasBar || t.type === "bar";
+    t.x.forEach((x, i) => {
+      const y = t.y[i];
+      if (y == null || !isFinite(y)) return;
+      const xs = String(x);
+      if (x0 && (xs < x0.slice(0, xs.length) || xs > x1.slice(0, xs.length))) return;
+      if (y < lo) lo = y; if (y > hi) hi = y;
+    });
+  }
+  if (!isFinite(lo)) return null;
+  if (hasBar) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.05 || 1;
+  return [hasBar && lo === 0 ? 0 : lo - pad, hasBar && hi === 0 ? 0 : hi + pad];
+}
+function autoFitY(gd) {
+  const isTime = gd.data.length && /^\d{4}-\d\d-\d\d$/.test(String(gd.data[0].x[0] ?? ""));
+  if (!isTime) return;
+  const fit = () => { const r = visibleYRange(gd); if (r) Plotly.relayout(gd, { "yaxis.range": r }); };
+  fit();
+  gd.on("plotly_relayout", ev => {          // x zoom, pan, or double-click reset -> refit y
+    if (Object.keys(ev).some(k => k.startsWith("xaxis"))) fit();
+  });
+}
+
+function plotCard(chartEl, traces, layout, extra = {}) {
+  Plotly.newPlot(chartEl, traces, layout, CONFIG).then(() => autoFitY(chartEl)).catch(() => {});
+  const c = chartEl.closest(".card");
+  if (!c) return;
+  c._spec = { traces, layout, ...extra };
+  if (!c.querySelector(".expand")) {
+    const b = el("button", "expand", "⤢ Expand");
+    b.title = "Open this chart on its own, with CSV and slide export";
+    b.onclick = () => openModal(c);
+    c.querySelector(".card-tools").appendChild(b);
+    const h = c.querySelector("h3");
+    h.classList.add("clickable"); h.title = "Open on its own"; h.onclick = () => openModal(c);
+  }
+}
+
+// ---------- Chart cards ----------
+function card(parent, title, cls = "") {
+  const c = el("div", "card " + cls,
+    `<div class="card-head"><div><h3>${title}</h3><div class="card-sub"></div></div><div class="card-tools"></div></div><div class="chart"></div>`);
+  parent.appendChild(c);
+  return c;
+}
+
+function seriesChart(parent, ids, opt = {}) {
+  ids = [].concat(ids).filter(id => S[id]);
+  const c = card(parent, opt.title || (ids.length ? S[ids[0]].n : "Not downloaded yet"), opt.cls || "");
+  const chartEl = c.querySelector(".chart");
+  if (opt.tall) chartEl.classList.add("tall");
+  if (!ids.length) { chartEl.innerHTML = `<div class="empty">No data. Run update_data.py</div>`; return c; }
+
+  const start = startDay(), end = state.asOf, traces = [], shapes = [], annotations = [];
+  const kind = S[ids[0]].k;
+  let bandInfo = null;
+  ids.forEach((id, i) => {
+    const s = S[id], w = windowOf(id, start, end), x = w.d.map(iso);
+    const name = opt.labels ? opt.labels[i] : s.n;
+    if (s.bar) traces.push({ x, y: w.v, name, type: "bar",
+      marker: { color: w.v.map(v => v < 0 ? "#B42318" : COLORS[i]) },
+      hovertemplate: `%{y:,.1f}<extra>${name}</extra>` });
+    else traces.push({ x, y: w.v, name, type: "scatter", mode: "lines",
+      line: { color: COLORS[i], width: ids.length > 1 ? 1.6 : 1.8 },
+      hovertemplate: `%{y:,.2f}<extra>${name}</extra>` });
+  });
+
+  const sub = c.querySelector(".card-sub");
+  if (ids.length === 1) {
+    const id = ids[0], s = S[id], w = windowOf(id, start, end), st = stats(w.v), cur = valueAt(id, end);
+    if (st && cur && st.sd > 0) {
+      const z = (cur.v - st.mean) / st.sd;
+      const old = staleness(id, cur.d);
+      sub.innerHTML = `<span class="big">${fmt(s.k, cur.v)}</span><span title="Date of the latest observation on or before the as-of date">data ${nice(cur.d)}</span>` +
+        (old ? `<span class="chip stale" title="Older than this series' normal release cadence">stale</span>` : "") +
+        `<span class="chip ${zClass(z)}" title="Standard deviations from the ${state.lookback} average">z-score ${z >= 0 ? "+" : ""}${z.toFixed(2)}</span>` +
+        `<span>${state.lookback} average ${fmt(s.k, st.mean)} · std dev ${fmtSd(s.k, st.sd)}</span>`;
+      if (!s.bar && w.d.length > 1) {
+        bandInfo = { x0: iso(w.d[0]), x1: iso(w.d[w.d.length - 1]), mean: st.mean, sd: st.sd, kind: s.k };
+        drawBands(shapes, annotations, bandInfo);
+      }
+    }
+  } else {
+    sub.innerHTML = ids.map((id, i) => {
+      const cur = valueAt(id, end), name = opt.labels ? opt.labels[i] : S[id].n;
+      return `<span><i class="dot" style="background:${COLORS[i]}"></i>${name} <b>${cur ? fmt(S[id].k, cur.v) : "—"}</b></span>`;
+    }).join("");
+  }
+  const suffix = kind === "rate" || kind === "pct" ? "%" : "";
+  plotCard(chartEl, traces, baseLayout({ shapes, annotations, yaxis: { ...baseLayout().yaxis, ticksuffix: suffix }, bargap: 0.15 }),
+           { bands: bandInfo, suffix });
+  return c;
+}
+
+function chartGrid(parent, list, cls = "grid") {
+  const g = el("div", cls); parent.appendChild(g);
+  list.forEach(item => Array.isArray(item) ? seriesChart(g, item[0], item[1] || {}) : seriesChart(g, item));
+  return g;
+}
+const section = (parent, text) => parent.appendChild(el("div", "section-title", text));
+
+// ---------- Treasury curve ----------
+function curveAt(day) {
+  return D.curve.map(([label, yrs, id]) => { const p = valueAt(id, day); return p ? p.v : null; });
+}
+const curveObsDay = day => { const p = valueAt("DGS10", day); return p ? p.d : day; };   // Treasury data date
+function curveCards(parent, withChange = true) {
+  const g = el("div", "grid two"); parent.appendChild(g);
+  const c = card(g, "Treasury Yield Curve");
+  const tools = c.querySelector(".card-tools");
+  tools.innerHTML = `<div class="control"><label>Compare to</label></div>`;
+  const presets = el("span", "presets");
+  [["1M", 30], ["3M", 91], ["6M", 182], ["1Y", 365], ["2Y", 730], ["5Y", 1826]].forEach(([l, n]) => {
+    const b = el("button", "btn mini", l); b.title = `${l} before the as-of date`;
+    b.onclick = () => { state.compare = snapBD(state.asOf - n); render(); };
+    presets.appendChild(b);
+  });
+  tools.append(presets, dateField(state.compare ?? snapBD(state.asOf - 365), day => { state.compare = day; render(); }));
+
+  const labels = D.curve.map(t => t[0]);
+  const dates = [[state.asOf, "As of"], [snapBD(state.asOf - 30), "1M ago"], [state.compare ?? snapBD(state.asOf - 365), "Compare"]];
+  const traces = dates.map(([d, tag], i) => ({
+    x: labels, y: curveAt(d), name: `${tag} (${iso(curveObsDay(d))})`, type: "scatter", mode: "lines+markers",
+    line: { color: [COLORS[0], COLORS[3], COLORS[1]][i], width: i ? 1.8 : 2.6, dash: i === 1 ? "dot" : "solid" },
+    marker: { size: i ? 5 : 7 }, hovertemplate: `%{y:.2f}%<extra>${tag}</extra>`,
+  }));
+  const obs = curveObsDay(state.asOf);
+  c.querySelector(".card-sub").innerHTML = `<span>As of ${nice(state.asOf)}</span>` +
+    (obs !== state.asOf ? `<span title="Treasury yields are published with a one-day lag">Treasury data ${nice(obs)}</span>` : "");
+  plotCard(c.querySelector(".chart"), traces, baseLayout({ showlegend: true, hovermode: "x unified",
+    xaxis: { ...baseLayout().xaxis, type: "category" }, yaxis: { ...baseLayout().yaxis, ticksuffix: "%" } }), CONFIG);
+
+  if (!withChange) return g;
+  const c2 = card(g, "Curve Change vs Compare Date");
+  const now = curveAt(state.asOf), then = curveAt(state.compare ?? snapBD(state.asOf - 365));
+  const diff = now.map((v, i) => v == null || then[i] == null ? null : Math.round((v - then[i]) * 100));
+  c2.querySelector(".card-sub").innerHTML = `<span>${nice(state.compare ?? snapBD(state.asOf - 365))} → ${nice(state.asOf)}, in basis points</span>`;
+  plotCard(c2.querySelector(".chart"), [{ x: labels, y: diff, type: "bar",
+    marker: { color: diff.map(v => v < 0 ? "#3E6C9C" : "#0B2545") }, text: diff.map(v => v == null ? "" : (v > 0 ? "+" : "") + v),
+    textposition: "outside", cliponaxis: false, hovertemplate: "%{y} bp<extra></extra>" }],
+    baseLayout({ xaxis: { ...baseLayout().xaxis, type: "category" }, yaxis: { ...baseLayout().yaxis, ticksuffix: " bp" } }), CONFIG);
+  return g;
+}
+
+// ---------- Overview ----------
+const OVERVIEW = [
+  ["Treasuries & Curve", ["DGS3MO", "DGS2", "DGS5", "DGS10", "DGS30", "T2S10S", "T3M10Y"]],
+  ["Policy & Real Rates", ["DFF", "SOFR", "DFII10", "T10YIE", "MORTGAGE30US"]],
+  ["Credit Spreads", ["BAMLC0A0CM", "BAMLC0A4CBBB", "BAMLH0A0HYM2"]],
+  ["Inflation & Economy", ["CPIAUCSL", "CPILFESL", "PCEPILFE", "UNRATE", "PAYEMS", "ICSA"]],
+  ["Markets & Stress", ["VIXCLS", "NFCI", "DTWEXBGS", "DCOILWTICO", "SP500"]],
+];
+
+function renderOverview(main) {
+  section(main, "Rates snapshot");
+  const g = curveCards(main, false);
+  seriesChart(g, "T2S10S");
+
+  section(main, `Market monitor · z-scores and ranges over ${state.lookback}`);
+  const wrap = el("div", "card table-wrap"); main.appendChild(wrap);
+  const ytdEnd = fromIso(`${new Date(state.asOf * DAY).getUTCFullYear() - 1}-12-31`);
+  let html = `<table><thead><tr><th>Series</th><th>Level</th><th>Date</th><th>1W</th><th>1M</th><th>3M</th>
+    <th>YTD</th><th>1Y</th><th>z-score</th><th>${state.lookback} range</th></tr></thead><tbody>`;
+  for (const [group, ids] of OVERVIEW) {
+    html += `<tr class="group"><td colspan="10">${group}</td></tr>`;
+    for (const id of ids) {
+      const s = S[id]; if (!s) continue;
+      const cur = valueAt(id, state.asOf); if (!cur) continue;
+      const w = windowOf(id, startDay(), state.asOf), st = stats(w.v);
+      const z = st && st.sd > 0 ? (cur.v - st.mean) / st.sd : null;
+      const pos = st && st.max > st.min ? ((cur.v - st.min) / (st.max - st.min)) * 100 : 50;
+      const mid = st && st.max > st.min ? ((st.mean - st.min) / (st.max - st.min)) * 100 : 50;
+      html += `<tr><td class="name">${s.n}</td><td class="lvl">${fmt(s.k, cur.v)}</td><td class="${staleness(id, cur.d) ? "stale" : "dim"}" title="${staleness(id, cur.d) ? "Stale: older than this series' normal release cadence" : "Latest observation"}">${iso(cur.d)}</td>` +
+        (isLowFreq(id)
+          ? chgCell(null) + chgCell(change(s.k, cur, obsBack(id, cur, 1))) + chgCell(change(s.k, cur, obsBack(id, cur, 3)))
+          : [7, 30, 91].map(n => chgCell(change(s.k, cur, valueAt(id, state.asOf - n)))).join("")) +
+        chgCell(change(s.k, cur, valueAt(id, ytdEnd))) +
+        chgCell(change(s.k, cur, isLowFreq(id) ? obsBack(id, cur, 12) : valueAt(id, state.asOf - 365))) +
+        `<td>${z == null ? "—" : `<span class="chip ${zClass(z)}">${z >= 0 ? "+" : ""}${z.toFixed(2)}</span>`}</td>` +
+        `<td title="${st ? `min ${fmt(s.k, st.min)} · avg ${fmt(s.k, st.mean)} · max ${fmt(s.k, st.max)}` : ""}">
+           <span class="range"><span class="mid" style="left:${mid}%"></span><span class="pt" style="left:${pos}%"></span></span></td></tr>`;
+    }
+  }
+  wrap.innerHTML = html + "</tbody></table>";
+}
+
+// ---------- Rates ----------
+function renderRates(main) {
+  section(main, "Treasury curve");
+  curveCards(main, true);
+  section(main, "Curve spreads");
+  chartGrid(main, ["T2S10S", "T3M10Y", "T5S30S", "T2S5S"]);
+  section(main, "Levels");
+  chartGrid(main, [[["DGS2", "DGS10", "DGS30", "DFF"], { title: "Key Rates", labels: ["2Y", "10Y", "30Y", "Fed Funds"] }],
+                   [["DFF", "SOFR"], { title: "Policy & Funding", labels: ["Fed Funds", "SOFR"] }]], "grid two");
+
+  section(main, "Series explorer");
+  const g = el("div", "grid"); main.appendChild(g);
+  const ids = Object.keys(S).filter(id => ["Treasuries", "Policy Rates", "Curve Spreads"].includes(S[id].g));
+  const c = seriesChart(g, state.explore, { cls: "wide", tall: true });
+  const sel = el("select");
+  sel.innerHTML = ids.map(id => `<option value="${id}" ${id === state.explore ? "selected" : ""}>${S[id].n}</option>`).join("");
+  sel.addEventListener("change", () => { state.explore = sel.value; render(); });
+  c.querySelector(".card-tools").appendChild(sel);
+}
+
+// ---------- After-tax yields ----------
+const AT_TENORS = [["1Y", 1, "DGS1"], ["2Y", 2, "DGS2"], ["3Y", 3, "DGS3"], ["5Y", 5, "DGS5"],
+                   ["7Y", 7, "DGS7"], ["10Y", 10, "DGS10"], ["20Y", 20, "DGS20"], ["30Y", 30, "DGS30"]];
+const OAS_CHOICES = [["BAMLC0A0CM", "IG Index"], ["BAMLC0A1CAAA", "AAA"], ["BAMLC0A2CAA", "AA"],
+                     ["BAMLC0A3CA", "A"], ["BAMLC0A4CBBB", "BBB"]];
+
+// Muni/Treasury ratio for a maturity: slider -100..0..+100 maps rich -> average -> cheap (whole curve moves together)
+function muniRatio(years, v) {
+  const [rich, avg, cheap] = D.muniHistory[years] || [60, 75, 90];
+  return v <= 0 ? avg + (avg - rich) * v / 100 : avg + (cheap - avg) * v / 100;
+}
+function valuationLabel(v) {
+  const pct = Math.round(50 + v * 0.4);                 // rich end ~10th percentile, cheap end ~90th
+  const word = v <= -60 ? "Very rich" : v <= -20 ? "Rich" : v < 20 ? "Around average" : v < 60 ? "Cheap" : "Very cheap";
+  return `${word} · about the ${pct}${[11, 12, 13].includes(pct % 100) ? "th" : ["th", "st", "nd", "rd"][pct % 10] || "th"} percentile of history`;
+}
+
+function renderAfterTax(main) {
+  if (!state.at) {
+    const states = Object.keys(D.stateTax);
+    state.at = { st: "New York", stRate: D.stateTax["New York"], fed: 37, niit: true, oas: "BAMLC0A0CM",
+                 valuation: 0 };                    // -100 = historically rich ... 0 = average ... +100 = cheap
+  }
+  const a = state.at;
+  section(main, "Investor profile");
+  const c = el("div", "card"); main.appendChild(c);
+  c.innerHTML = `<div class="card-head"><div><h3>After-Tax Yield Curves by Residence</h3>
+    <div class="card-sub"><span>Compares Treasuries, corporates and municipals after federal and state tax, as of ${nice(state.asOf)}</span></div></div></div>
+    <div class="inputs">
+      <div class="control"><label>State of residence</label><select id="at-st">${Object.keys(D.stateTax).map(s =>
+        `<option ${s === a.st ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+      <div class="control"><label>State rate %</label><input type="number" id="at-strate" step="0.01" min="0" max="20" value="${a.stRate}"></div>
+      <div class="control"><label>Federal bracket</label><select id="at-fed">${D.fedBrackets.map(b =>
+        `<option value="${b}" ${b === a.fed ? "selected" : ""}>${b}%</option>`).join("")}</select></div>
+      <div class="control"><label>3.8% NIIT</label><select id="at-niit"><option value="1" ${a.niit ? "selected" : ""}>Applies</option>
+        <option value="0" ${a.niit ? "" : "selected"}>Does not apply</option></select></div>
+      <div class="control"><label>Corporate quality</label><select id="at-oas">${OAS_CHOICES.filter(([id]) => S[id]).map(([id, n]) =>
+        `<option value="${id}" ${id === a.oas ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div class="control valuation"><label>Muni valuation vs. history</label>
+        <div class="val-read" id="at-valread"></div>
+        <input type="range" id="at-val" min="-100" max="100" step="5" value="${a.valuation}"
+               title="Moves the whole muni/Treasury ratio curve between historically rich and cheap levels">
+        <div class="val-scale"><span>Rich</span><span>Average</span><span>Cheap</span></div>
+        <div class="ratios" id="at-ratios"></div></div>
+    </div>`;
+  const out = el("div"); main.appendChild(out);
+
+  const $ = s => c.querySelector(s);
+  $("#at-st").addEventListener("change", e => { a.st = e.target.value; a.stRate = D.stateTax[a.st]; $("#at-strate").value = a.stRate; draw(); });
+  $("#at-strate").addEventListener("input", e => { a.stRate = parseFloat(e.target.value) || 0; draw(); });
+  $("#at-fed").addEventListener("change", e => { a.fed = +e.target.value; draw(); });
+  $("#at-niit").addEventListener("change", e => { a.niit = e.target.value === "1"; draw(); });
+  $("#at-oas").addEventListener("change", e => { a.oas = e.target.value; draw(); });
+  $("#at-val").addEventListener("input", e => { a.valuation = +e.target.value; draw(); });
+  $("#at-val").addEventListener("dblclick", e => { a.valuation = 0; e.target.value = 0; draw(); });  // double-click resets
+
+  function draw() {
+    out.innerHTML = "";
+    $("#at-valread").textContent = valuationLabel(a.valuation);
+    $("#at-ratios").innerHTML = AT_TENORS.map(([l, y]) => `<span>${l} <b>${Math.round(muniRatio(y, a.valuation))}%</b></span>`).join("");
+    const fed = a.fed / 100, niit = a.niit ? 0.038 : 0, st = a.stRate / 100;
+    const oasPt = valueAt(a.oas, state.asOf);
+    const oas = oasPt ? oasPt.v : null;
+    const rows = AT_TENORS.map(([label, y, id]) => {
+      const p = valueAt(id, state.asOf); if (!p) return null;
+      const tsy = p.v, corp = oas == null ? null : tsy + oas, muni = tsy * muniRatio(y, a.valuation) / 100;
+      return {
+        label, tsy, corp, muni,
+        atTsy: tsy * (1 - fed - niit),                    // Treasuries: exempt from state tax
+        atCorp: corp == null ? null : corp * (1 - fed - niit - st),
+        muniIn: muni,                                     // in-state munis: exempt from federal and state
+        muniOut: muni * (1 - st),                         // out-of-state munis: state-taxable
+        tey: muni / (1 - fed - niit - st),                // taxable-equivalent yield of an in-state muni
+      };
+    }).filter(Boolean);
+
+    const g = el("div", "grid two"); out.appendChild(g);
+    g.style.marginTop = "16px";
+    const ch = card(g, "After-Tax Yield by Maturity");
+    ch.querySelector(".card-sub").innerHTML = `<span>${a.st} · ${a.fed}% federal${a.niit ? " + 3.8% NIIT" : ""} · ${a.stRate}% state</span>`;
+    ch.querySelector(".chart").classList.add("tall");
+    const x = rows.map(r => r.label);
+    const line = (key, name, color, dash = "solid", width = 2.2) => ({ x, y: rows.map(r => r[key]), name, type: "scatter",
+      mode: "lines+markers", line: { color, dash, width }, marker: { size: 5 }, hovertemplate: `%{y:.2f}%<extra>${name}</extra>` });
+    plotCard(ch.querySelector(".chart"), [
+      line("muniIn", "Muni, in-state", "#C9A227", "solid", 2.8),
+      line("muniOut", "Muni, out-of-state", "#E3C86F", "dash"),
+      line("atCorp", "Corporate, after tax", "#3E6C9C"),
+      line("atTsy", "Treasury, after tax", "#0B2545"),
+      line("tsy", "Treasury, pre-tax", "#8DA9C4", "dot", 1.4),
+    ], baseLayout({ showlegend: true, legend: { orientation: "h", y: 1.14, x: 0 },
+      xaxis: { ...baseLayout().xaxis, type: "category" }, yaxis: { ...baseLayout().yaxis, ticksuffix: "%" } }), CONFIG);
+
+    const ch2 = card(g, "Muni Advantage vs Best Taxable Alternative");
+    ch2.querySelector(".card-sub").innerHTML = `<span>In-state muni after-tax yield minus the better of after-tax Treasury or corporate, in bp</span>`;
+    ch2.querySelector(".chart").classList.add("tall");
+    const adv = rows.map(r => Math.round((r.muniIn - Math.max(r.atTsy, r.atCorp ?? -1e9)) * 100));
+    plotCard(ch2.querySelector(".chart"), [{ x, y: adv, type: "bar",
+      marker: { color: adv.map(v => v >= 0 ? "#1E7B4A" : "#B42318") }, text: adv.map(v => (v > 0 ? "+" : "") + v),
+      textposition: "outside", cliponaxis: false, hovertemplate: "%{y} bp<extra></extra>" }],
+      baseLayout({ xaxis: { ...baseLayout().xaxis, type: "category" }, yaxis: { ...baseLayout().yaxis, ticksuffix: " bp" } }), CONFIG);
+
+    const t = el("div", "card table-wrap"); out.appendChild(t);
+    t.style.marginTop = "16px";
+    const f = v => v == null ? "—" : v.toFixed(2) + "%";
+    let html = `<table><thead><tr><th>Tenor</th><th>Treasury</th><th>Corporate</th><th>Muni</th>
+      <th>Treasury after tax</th><th>Corporate after tax</th><th>Muni in-state</th><th>Muni out-of-state</th>
+      <th>Taxable-equiv. yield</th></tr></thead><tbody>`;
+    for (const r of rows) {
+      const best = Math.max(r.atTsy, r.atCorp ?? -1e9, r.muniIn, r.muniOut);
+      const cell = v => `<td class="${v === best ? "best" : ""}">${f(v)}</td>`;
+      html += `<tr><td class="name">${r.label}</td><td>${f(r.tsy)}</td><td>${f(r.corp)}</td><td>${f(r.muni)}</td>` +
+        cell(r.atTsy) + cell(r.atCorp) + cell(r.muniIn) + cell(r.muniOut) + `<td class="lvl">${f(r.tey)}</td></tr>`;
+    }
+    t.innerHTML = html + `</tbody></table>
+      <div class="note"><b>How this works.</b> FRED has no municipal curve, so muni yields are modeled as a ratio × the
+      Treasury yield at each tenor. The valuation slider moves the whole ratio curve together between illustrative
+      historical rich (~10th percentile), average and cheap (~90th percentile) levels for each maturity; double-click it to reset. Corporate yields are the Treasury yield plus the selected ICE BofA spread.
+      Treasuries are exempt from state tax; in-state munis are exempt from federal and state tax; out-of-state munis are
+      state-taxable. Simplified: ignores SALT deduction limits, AMT, de minimis, local taxes beyond the preset, and state
+      exceptions. State rates are illustrative top marginal rates; verify and override as needed.</div>`;
+    refit(out);
+  }
+  draw();
+}
+
+// ---------- Tabs ----------
+const TABS = [
+  { id: "overview", name: "Overview", render: renderOverview },
+  { id: "rates", name: "Rates & Curve", render: renderRates },
+  { id: "inflation", name: "Inflation", render: m => {
+      section(m, "Realized inflation");
+      chartGrid(m, ["CPIAUCSL", "CPILFESL", "PCEPI", "PCEPILFE"]);
+      section(m, "Market-implied inflation and real yields");
+      chartGrid(m, ["T5YIE", "T10YIE", "T5YIFR", "DFII10"]);
+      chartGrid(m, [[["DFII5", "DFII10", "DFII30"], { title: "TIPS Real Yield Curve Points", labels: ["5Y", "10Y", "30Y"], cls: "wide" }]]);
+  } },
+  { id: "credit", name: "Credit", render: m => {
+      section(m, "Investment grade by rating");
+      chartGrid(m, [[["BAMLC0A1CAAA", "BAMLC0A2CAA", "BAMLC0A3CA", "BAMLC0A4CBBB"],
+                     { title: "IG Corporate OAS by Rating", labels: ["AAA", "AA", "A", "BBB"], cls: "wide", tall: true }]]);
+      section(m, "Spread history with bands");
+      chartGrid(m, ["BAMLC0A0CM", "BAMLC0A4CBBB", "BAMLH0A0HYM2", "BAMLC0A3CA"]);
+  } },
+  { id: "economy", name: "Economy", render: m => {
+      section(m, "Labor market");
+      chartGrid(m, ["UNRATE", "PAYEMS", "ICSA"]);
+      section(m, "Growth");
+      chartGrid(m, ["GDPC1", "RSAFS", "INDPRO"]);
+  } },
+  { id: "markets", name: "Markets & Stress", render: m => {
+      section(m, "Risk sentiment and financial conditions");
+      chartGrid(m, ["VIXCLS", "NFCI", "STLFSI4"]);
+      section(m, "Dollar, oil and equities");
+      chartGrid(m, ["DTWEXBGS", "DCOILWTICO", "SP500"]);
+  } },
+  { id: "aftertax", name: "After-Tax Yields", render: renderAfterTax },
+];
+
+// ---------- Standalone chart view and export ----------
+let modalCard = null;
+const LIBS = { pptx: "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js",
+               pdf: "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" };
+const libLoads = {};
+function loadLib(key) {             // export libraries load only when first used
+  return libLoads[key] ??= new Promise((resolve, reject) => {
+    const sc = document.createElement("script"); sc.src = LIBS[key];
+    sc.onload = resolve; sc.onerror = () => { delete libLoads[key]; reject(new Error("could not load the export library (needs internet)")); };
+    document.head.appendChild(sc);
+  });
+}
+const footText = () => `UO Capital · Source: FRED, Federal Reserve Bank of St. Louis · As of ${nice(state.asOf)} · Lookback ${state.lookback} · SIFMA business days`;
+const slug = t => t.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const ascii = t => t.replace(/→/g, "to").replace(/[−–]/g, "-").replace(/±/g, "+/-").replace(/\s+/g, " ").trim();
+const modalTitle = () => document.getElementById("m-title").textContent;
+const modalSub = () => ascii([...document.getElementById("m-sub").children]
+  .map(e => e.textContent.trim()).filter(Boolean).join("  ·  "));
+const fileBase = () => `${slug(modalTitle())}_${iso(state.asOf)}`;
+
+function openModal(c) {
+  if (!c._spec) return;
+  modalCard = c;
+  document.getElementById("m-title").textContent = c.querySelector("h3").textContent;
+  document.getElementById("m-sub").innerHTML = c.querySelector(".card-sub").innerHTML;
+  document.getElementById("m-foot").textContent = footText();
+  document.getElementById("modal").classList.add("open");
+  const layout = JSON.parse(JSON.stringify(c._spec.layout));
+  layout.margin = { l: 64, r: 24, t: 16, b: 44 };
+  layout.font = { ...layout.font, size: 12 };
+  const gd = document.getElementById("m-chart");
+  Plotly.newPlot(gd, JSON.parse(JSON.stringify(c._spec.traces)), layout, CONFIG)
+    .then(() => Plotly.Plots.resize(gd)).then(() => autoFitY(gd)).catch(() => {});
+}
+function closeModal() {
+  document.getElementById("modal").classList.remove("open");
+  Plotly.purge("m-chart");
+  modalCard = null;
+}
+
+// The chart's data as a table: one row per date (or category), one column per line, plus band levels
+function chartTable(spec) {
+  const xs = [], seen = new Set();
+  spec.traces.forEach(t => t.x.forEach(x => { if (!seen.has(x)) { seen.add(x); xs.push(x); } }));
+  const isDate = /^\d{4}-\d\d-\d\d$/.test(String(xs[0]));
+  if (isDate) xs.sort();
+  const maps = spec.traces.map(t => new Map(t.x.map((x, i) => [x, t.y[i]])));
+  const bandCols = [];
+  if (spec.bands) {
+    const b = spec.bands, on = state.bands;
+    if (on.avg) bandCols.push(["Average", b.mean]);
+    if (on.sd1) bandCols.push(["+1 Std Dev", b.mean + b.sd], ["-1 Std Dev", b.mean - b.sd]);
+    if (on.sd2) bandCols.push(["+2 Std Dev", b.mean + 2 * b.sd], ["-2 Std Dev", b.mean - 2 * b.sd]);
+  }
+  return {
+    head: [isDate ? "Date" : "Tenor", ...spec.traces.map(t => t.name), ...bandCols.map(c => c[0])],
+    rows: xs.map(x => [x, ...maps.map(m => m.get(x) ?? null), ...bandCols.map(c => c[1])]),
+    bandCols,
+  };
+}
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+
+async function exportChart(kind) {
+  const spec = modalCard._spec;
+  if (kind === "csv") {
+    const t = chartTable(spec);
+    const cell = v => v == null ? "" : typeof v === "number" ? String(+v.toFixed(4))
+      : /[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v;
+    const csv = [t.head, ...t.rows].map(r => r.map(cell).join(",")).join("\n");
+    return download(new Blob([csv], { type: "text/csv" }), fileBase() + ".csv");
+  }
+  if (kind === "png") {
+    return Plotly.downloadImage("m-chart", { format: "png", width: 1600, height: 760, scale: 2, filename: fileBase() });
+  }
+  if (kind === "pdf") {
+    await loadLib("pdf");
+    const img = await Plotly.toImage("m-chart", { format: "jpeg", width: 1500, height: 640, scale: 2 });
+    const doc = new window.jspdf.jsPDF({ orientation: "landscape", unit: "in", format: [13.333, 7.5] });
+    doc.setFillColor(11, 37, 69); doc.rect(0, 0, 13.333, 0.95, "F");
+    doc.setFillColor(201, 162, 39); doc.rect(0, 0.95, 13.333, 0.05, "F");
+    doc.setFont("helvetica", "bold"); doc.setFontSize(22); doc.setTextColor(255, 255, 255);
+    doc.text(ascii(modalTitle()), 0.5, 0.6);
+    doc.setFontSize(12); doc.setTextColor(201, 162, 39); doc.text("UO CAPITAL", 12.83, 0.58, { align: "right" });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(92, 107, 122);
+    doc.text(modalSub(), 0.5, 1.3, { maxWidth: 12.3 });
+    doc.addImage(img, "JPEG", 0.5, 1.5, 12.33, 12.33 * 640 / 1500, undefined, "FAST");
+    doc.setFontSize(8); doc.text(ascii(footText()), 0.5, 7.2);
+    return doc.save(fileBase() + ".pdf");
+  }
+  if (kind === "pptx") {
+    await loadLib("pptx");
+    return pptxSlide(spec);
+  }
+}
+
+// One branded slide with a native (editable) PowerPoint chart: right-click > Edit Data works
+function pptxSlide(spec) {
+  const pptx = new window.PptxGenJS();
+  pptx.layout = "LAYOUT_WIDE"; pptx.author = "UO Capital"; pptx.title = modalTitle();
+  const s = pptx.addSlide();
+  const font = "Calibri";
+  s.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.95, fill: { color: "0B2545" }, line: { color: "0B2545" } });
+  s.addShape(pptx.ShapeType.rect, { x: 0, y: 0.95, w: 13.333, h: 0.05, fill: { color: "C9A227" }, line: { color: "C9A227" } });
+  s.addText(modalTitle(), { x: 0.5, y: 0.15, w: 9.3, h: 0.65, fontFace: font, fontSize: 24, bold: true, color: "FFFFFF", valign: "middle" });
+  s.addText("UO CAPITAL", { x: 9.8, y: 0.2, w: 3.0, h: 0.55, fontFace: font, fontSize: 14, bold: true, color: "C9A227", align: "right", valign: "middle" });
+  s.addText(modalSub(), { x: 0.5, y: 1.05, w: 12.3, h: 0.4, fontFace: font, fontSize: 12, color: "5C6B7A" });
+
+  const t = chartTable(spec);
+  const isDate = t.head[0] === "Date";
+  const labels = t.rows.map(r => {                          // date labels like "Sep 19"
+    if (!isDate) return r[0];
+    const [y, m] = r[0].split("-");
+    return `${MONTHS[+m - 1]} ${y.slice(2)}`;
+  });
+  const series = spec.traces.map((tr, j) => ({ name: tr.name, labels, values: t.rows.map(r => r[1 + j]) }));
+  t.bandCols.forEach(([name], k) => series.push({ name, labels, values: t.rows.map(r => r[1 + spec.traces.length + k]) }));
+  const hex = c => typeof c === "string" && c.startsWith("#") ? c.slice(1).toUpperCase() : "0B2545";
+  const colors = spec.traces.map(tr => hex(tr.line?.color || tr.marker?.color));
+  t.bandCols.forEach(([name]) => colors.push(name === "Average" ? "B7791F" : name.includes("1") ? "D9B44A" : "EBD9A0"));
+  const suffix = spec.layout.yaxis?.ticksuffix || "";
+  const fmt = suffix === "%" ? '0.00"%"' : suffix === " bp" ? '0" bp"' : "#,##0.00";
+  const isBar = spec.traces.every(tr => tr.type === "bar");
+  // Fit the value axis to the data (PowerPoint otherwise starts line charts at zero)
+  const all = series.flatMap(x => x.values).filter(v => v != null && isFinite(v));
+  let lo = Math.min(...all), hi = Math.max(...all);
+  const pad = (hi - lo) * 0.06 || Math.abs(hi) * 0.05 || 1;
+  const step = 10 ** Math.floor(Math.log10((hi - lo + 2 * pad) / 5 || 1));
+  const axisRange = isBar ? {} : { valAxisMinVal: Math.floor((lo - pad) / step) * step, valAxisMaxVal: Math.ceil((hi + pad) / step) * step };
+  s.addChart(isBar ? pptx.ChartType.bar : pptx.ChartType.line, series, {
+    x: 0.5, y: 1.5, w: 12.33, h: 5.35, chartColors: colors, lineSize: 1.5, lineDataSymbol: "none",
+    showLegend: series.length > 1, legendPos: "t", legendFontSize: 10, legendFontFace: font,
+    catAxisLabelFrequency: Math.max(1, Math.ceil(labels.length / (isDate ? 30 : 10))), catAxisLabelFontSize: 9, valAxisLabelFontSize: 9,
+    catAxisLabelRotate: isDate ? 270 : 0,
+    catAxisLabelColor: "5C6B7A", valAxisLabelColor: "5C6B7A", catAxisLabelFontFace: font, valAxisLabelFontFace: font,
+    valAxisLabelFormatCode: fmt, valGridLine: { color: "E4E7EB", size: 0.5 }, catGridLine: { style: "none" },
+    displayBlanksAs: "span", barGapWidthPct: 60, ...axisRange,
+    showValue: isBar && labels.length <= 20, dataLabelFontSize: 9, dataLabelFormatCode: fmt, dataLabelColor: "5C6B7A",
+  });
+  s.addText(footText(), { x: 0.5, y: 7.0, w: 12.3, h: 0.3, fontFace: font, fontSize: 9, color: "5C6B7A" });
+  return pptx.writeFile({ fileName: fileBase() + ".pptx" });
+}
+
+function render() {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === state.tab));
+  document.querySelectorAll("#lookback button").forEach(b => b.classList.toggle("on", b.dataset.lb === state.lookback));
+  const ap = document.getElementById("asof-pick");
+  const keepFocus = !!(document.activeElement && ap.contains(document.activeElement));   // e.g. stepping with arrows
+  ap.innerHTML = "";
+  ap.appendChild(dateField(state.asOf, (day, requested) => setAsOf(day, requested), {
+    onError: msg => { const n = document.getElementById("asof-note"); n.textContent = msg; n.classList.add("show", "error"); },
+    title: "Type a date as MM/DD/YYYY and press Enter. Up/Down arrows step one business day." }));
+  if (keepFocus) { const inp = ap.querySelector("input[type=text]"); inp.focus(); inp.setSelectionRange(10, 10); }
+  document.querySelectorAll("#bands button").forEach(b => b.classList.toggle("on", !!state.bands[b.dataset.band]));
+  const i = bisect(BD, state.asOf);
+  document.getElementById("prev").disabled = i <= 0;
+  document.getElementById("next").disabled = state.asOf >= D.latest;
+  const main = document.getElementById("main");
+  main.innerHTML = "";        // (no purge: a chart still finishing its first draw would throw)
+  TABS.find(t => t.id === state.tab).render(main);
+  refit(main);
+}
+function refit(root) {
+  requestAnimationFrame(() => root.querySelectorAll(".js-plotly-plot").forEach(p => {
+    if (p.isConnected && p._fullLayout) Plotly.Plots.resize(p).catch(() => {});
+  }));
+}
+
+// ---------- Setup ----------
+(function init() {
+  if (!D.calendarOk) document.getElementById("banner").innerHTML =
+    `<div class="banner">Warning: the SIFMA bond market calendar wasn't available when this was built, so plain weekdays were used (bond holidays are not excluded). Run <code>pip install pandas_market_calendars</code> and rebuild.</div>`;
+  document.getElementById("meta").innerHTML =
+    `Investment Committee · as of ${nice(D.latest)} · SIFMA business days · source: FRED`;
+  const tabs = document.getElementById("tabs");
+  TABS.forEach(t => { const b = el("button", "", t.name); b.dataset.tab = t.id;
+    b.onclick = () => { state.tab = t.id; history.replaceState(null, "", "#" + t.id); render(); window.scrollTo(0, 0); };
+    tabs.appendChild(b); });
+  const lb = document.getElementById("lookback");
+  Object.keys(LOOKBACK).forEach(k => { const b = el("button", "", k); b.dataset.lb = k;
+    b.onclick = () => { state.lookback = k; render(); }; lb.appendChild(b); });
+  document.getElementById("latest").onclick = () => setAsOf(D.latest);
+  document.getElementById("prev").onclick = () => setAsOf(BD[Math.max(0, bisect(BD, state.asOf) - 1)]);
+  document.getElementById("next").onclick = () => setAsOf(BD[Math.min(BD.length - 1, bisect(BD, state.asOf) + 1)]);
+  document.querySelectorAll("#bands button").forEach(b => b.onclick = () => {
+    state.bands[b.dataset.band] = !state.bands[b.dataset.band]; render(); });
+  document.getElementById("reset-all").onclick = () => {
+    Object.assign(state, DEFAULTS());
+    document.getElementById("asof-note").classList.remove("show");
+    render();
+  };
+  document.querySelectorAll("[data-export]").forEach(b => b.onclick = async () => {
+    const label = b.textContent; b.disabled = true; b.textContent = "Working…";
+    try { await exportChart(b.dataset.export); document.getElementById("m-foot").textContent = footText(); }
+    catch (e) { document.getElementById("m-foot").textContent = "Export failed: " + e.message; }
+    finally { b.disabled = false; b.textContent = label; }
+  });
+  document.getElementById("m-close").onclick = closeModal;
+  document.getElementById("modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && modalCard) closeModal(); });
+  const hash = location.hash.slice(1);
+  if (TABS.some(t => t.id === hash)) state.tab = hash;
+  render();
+})();
+</script>
+</body>
+</html>
