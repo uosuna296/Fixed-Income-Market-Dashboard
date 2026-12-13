@@ -679,8 +679,7 @@ function renderAfterTax(main) {
       <div class="control"><label>State of residence</label><select id="at-st">${Object.keys(D.stateTax).map(s =>
         `<option ${s === a.st ? "selected" : ""}>${s}</option>`).join("")}</select></div>
       <div class="control"><label>State rate %</label><input type="number" id="at-strate" step="0.01" min="0" max="20" value="${a.stRate}"></div>
-      <div class="control"><label>Federal bracket</label><select id="at-fed">${D.fedBrackets.map(b =>
-        `<option value="${b}" ${b === a.fed ? "selected" : ""}>${b}%</option>`).join("")}</select></div>
+      <div class="control"><label>Federal rate %</label><input type="number" id="at-fed" step="0.01" min="0" max="50" value="${a.fed}"></div>
       <div class="control"><label>3.8% NIIT</label><select id="at-niit"><option value="1" ${a.niit ? "selected" : ""}>Applies</option>
         <option value="0" ${a.niit ? "" : "selected"}>Does not apply</option></select></div>
       <div class="control"><label>Corporate quality</label><select id="at-oas">${OAS_CHOICES.filter(([id]) => S[id]).map(([id, n]) =>
@@ -697,7 +696,8 @@ function renderAfterTax(main) {
   const $ = s => c.querySelector(s);
   $("#at-st").addEventListener("change", e => { a.st = e.target.value; a.stRate = D.stateTax[a.st]; $("#at-strate").value = a.stRate; draw(); });
   $("#at-strate").addEventListener("input", e => { a.stRate = parseFloat(e.target.value) || 0; draw(); });
-  $("#at-fed").addEventListener("change", e => { a.fed = +e.target.value; draw(); });
+  // Any federal rate, typed like the state rate; held to 0-50% so the after-tax math stays meaningful
+  $("#at-fed").addEventListener("input", e => { a.fed = Math.min(50, Math.max(0, parseFloat(e.target.value) || 0)); draw(); });
   $("#at-niit").addEventListener("change", e => { a.niit = e.target.value === "1"; draw(); });
   $("#at-oas").addEventListener("change", e => { a.oas = e.target.value; draw(); });
   $("#at-val").addEventListener("input", e => { a.valuation = +e.target.value; draw(); });

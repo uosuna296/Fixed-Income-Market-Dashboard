@@ -34,7 +34,6 @@ STATE_TAX = {
     "Connecticut": 6.99, "Illinois": 4.95, "Pennsylvania": 3.07,
     "Florida": 0.0, "Texas": 0.0, "Washington": 0.0, "Nevada": 0.0, "Tennessee": 0.0,
 }
-FEDERAL_BRACKETS = [10, 12, 22, 24, 32, 35, 37]
 # Muni / Treasury yield ratios (%) by maturity: (rich, average, cheap) - roughly the 10th percentile,
 # median and 90th percentile of the past 15+ years. Illustrative; FRED has no muni curve.
 MUNI_RATIO_HISTORY = {1: (55, 68, 88), 2: (56, 69, 88), 3: (57, 70, 88), 5: (58, 72, 89), 7: (61, 76, 91),
@@ -107,7 +106,6 @@ def build_payload(raw):
         "built": date.today().isoformat(),
         "calendarOk": CALENDAR_OK,
         "stateTax": STATE_TAX,
-        "fedBrackets": FEDERAL_BRACKETS,
         "muniHistory": MUNI_RATIO_HISTORY,
     }, missing
 

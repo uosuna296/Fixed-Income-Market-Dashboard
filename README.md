@@ -20,7 +20,7 @@ Click a chart title (or ⤢ Expand) to open it on its own, then download it as a
 - **Fully interactive** – every chart follows the chosen **as-of date**, **lookback** (YTD, 1Y, 3Y, 5Y, 10Y, Max) and **bands** (average, ±1 and ±2 standard deviations), with z-scores; one **Reset all** button
 - **Typed dates on the bond calendar** – enter any date as MM/DD/YYYY; holidays and weekends snap to the prior SIFMA business day with the reason shown; ↑/↓ step one business day
 - **Auto-scaling axes** – y-axes refit to the data in view as you change the lookback, zoom or pan
-- **After-tax yield curves** – Treasury, corporate and municipal curves after federal, NIIT and state tax for 18 state/city presets (or any custom rate) and every federal bracket, with a single rich-to-cheap slider for muni valuation vs. history
+- **After-tax yield curves** – Treasury, corporate and municipal curves after federal, NIIT and state tax for 18 state/city presets (or any custom rate) and any federal rate you type in, with a single rich-to-cheap slider for muni valuation vs. history
 - **Honest dates** – every chart and table row shows the date of its latest observation, with a "stale" flag when a series is behind its normal release cadence
 - **Automated data pipeline** – ~45 FRED series stored in SQLite with incremental updates, refreshed Excel/CSV copies, and dated snapshots filed by SIFMA business day
 
