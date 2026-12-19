@@ -20,27 +20,36 @@ window.PptxGenJS = class {
   addSlide() { return { addShape() {}, addText() {}, addChart: (type, series, opts) => charts.push({ type, series, opts }) }; }
   writeFile() { return Promise.resolve(); }
 };
+const scrolledTo = [];
+window.Element.prototype.scrollIntoView = function () { scrolledTo.push(this); };
 const script = doc.scripts[doc.scripts.length - 1];
-const app = window.eval(script.textContent + "\n;({ state, S, D, TABS, render, goTab, curveAt, withGaps, windowOf, pptxSlide, openSeries, openModal, get modalCard() { return modalCard; } })");
+const app = window.eval(script.textContent + "\n;({ state, S, D, TABS, render, goTab, curveAt, withGaps, windowOf, pptxSlide, openModal, CONFIG, get modalCard() { return modalCard; } })");
 const { state, S, D } = app;
 const $ = id => doc.getElementById(id);
 const modalOpen = () => $("modal").classList.contains("open");
 
-// Summary is the landing page and lists every series; a row opens its chart, the link opens its page
+// Summary is the landing page and lists every series
 assert.equal(doc.querySelector("#tabs button").textContent, "Summary");
 assert.equal(state.tab, "summary");
-const rows = [...doc.querySelectorAll("#main tr.link")];
+const rowFor = id => [...doc.querySelectorAll("#main tr.link")].find(r => r.dataset.id === id);
 assert.equal(window.getComputedStyle(doc.querySelector(".table-wrap thead th")).position, "sticky");
-assert.equal(rows.length, Object.keys(S).length);
-rows.find(r => r.dataset.id === "CPIAUCSL").click();
-assert.ok(modalOpen());
-assert.equal($("m-title").textContent, S.CPIAUCSL.n);
-$("m-close").click();
+assert.equal(doc.querySelectorAll("#main tr.link").length, Object.keys(S).length);
+// A row goes to the series' chart on its own page (not the pop-up), scrolled to and highlighted
+rowFor("CPIAUCSL").click();
 assert.ok(!modalOpen());
-doc.querySelector('.jump[data-tab="rates"]').click();
+assert.equal(state.tab, "inflation");
+let target = scrolledTo.at(-1);
+assert.equal(target.dataset.ids, "CPIAUCSL");
+assert.ok(target.classList.contains("flash"));
+assert.ok(target.querySelector(".expand"), "the chart can still be expanded from there");
+// A Rates-group series with no chart of its own opens in the Rates page's series explorer
+app.goTab("summary");
+rowFor("DGS2").click();
 assert.equal(state.tab, "rates");
-assert.ok(!modalOpen());
-assert.ok(doc.querySelectorAll("#main .expand").length > 0);
+assert.equal(state.explore, "DGS2");
+assert.equal(scrolledTo.at(-1).dataset.ids, "DGS2");
+// No Plotly toolbar (it faded in over the top right corner of every chart)
+assert.equal(app.CONFIG.displayModeBar, false);
 for (const t of app.TABS) app.goTab(t.id);                      // every page renders
 
 // The curve uses only same-day yields: the fixture's 30Y stopped publishing, so it is a gap
@@ -73,8 +82,9 @@ st.value = "-4"; st.dispatchEvent(new window.Event("input")); st.dispatchEvent(n
 assert.equal(state.at.stRate, 0); assert.equal(st.value, "0");
 
 // PowerPoint chart data keeps each observation's full date; single-line charts show gaps
+state.explore = "DGS10";
 app.goTab("rates");
-app.openSeries("DGS10");
+app.openModal([...doc.querySelectorAll("#main .card")].find(c => c.dataset.ids === "DGS10"));
 app.pptxSlide(app.modalCard._spec);
 const chart = charts.at(-1);
 assert.match(chart.series[0].labels.at(-1), /^\d\d\/\d\d\/\d\d$/);

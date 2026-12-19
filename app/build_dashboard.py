@@ -1,13 +1,14 @@
 """Build the interactive fixed income market dashboard from the stored FRED data.
 
-    python update_data.py        # refresh data first
-    python build_dashboard.py    # writes output/YYYY/MM/UO Capital. Fixed Income Market Dashboard. MM.DD.YY.html
+    python app/update_data.py        # refresh data first
+    python app/build_dashboard.py    # writes output/YYYY/MM/UO Capital. Fixed Income Market Dashboard. MM.DD.YY.html
 
 The output is one self-contained HTML file (data included) that opens in any
 browser. All controls - as-of date, lookback window, standard-deviation bands,
 curve comparison dates and the after-tax inputs - run inside the page.
 """
 import json
+import re
 import sqlite3
 import sys
 import webbrowser
@@ -19,9 +20,10 @@ import pandas as pd
 from bond_calendar import CALENDAR_OK, business_days, dated_folder, holidays, previous_business_day
 from series import CURVE, DERIVED_SPREADS, SERIES, START_DATE
 
-BASE = Path(__file__).resolve().parent
+APP = Path(__file__).resolve().parent           # the code lives in app/
+BASE = APP.parent                                # the project folder: data/ and output/ sit here
 DB_PATH = BASE / "data" / "market_data.db"
-TEMPLATE = BASE / "dashboard_template.html"
+TEMPLATE = APP / "dashboard_template.html"
 OUTPUT_ROOT = BASE / "output"
 EPOCH = pd.Timestamp("1970-01-01")
 
@@ -90,7 +92,7 @@ def build_payload(raw):
                 series[sid] = packed
 
     if not series:
-        raise ValueError("No usable observations in the database. Run `python update_data.py` "
+        raise ValueError("No usable observations in the database. Run `python app/update_data.py` "
                          "and check that it downloaded data without errors.")
     latest_date = previous_business_day((EPOCH + pd.Timedelta(days=max(d["d"][-1] for d in series.values()))).date())
     latest = (pd.Timestamp(latest_date) - EPOCH).days
@@ -116,9 +118,15 @@ def page_html(payload):
     return TEMPLATE.read_text(encoding="utf-8").replace("__DASHBOARD_DATA__", data_json)
 
 
+def same_page(a, b):
+    """True when two built pages hold the same data and code (the build date aside)."""
+    strip = lambda html: re.sub(r'"built":"\d{4}-\d\d-\d\d"', "", html)
+    return strip(a) == strip(b)
+
+
 def main():
     if not DB_PATH.exists():
-        sys.exit("No data yet. Run `python update_data.py` first.")
+        sys.exit("No data yet. Double-click Update Data.command (or run `python app/update_data.py`) first.")
     with sqlite3.connect(DB_PATH) as con:
         raw = load_raw(con)
     try:
@@ -129,9 +137,13 @@ def main():
     html = page_html(payload)
     as_of = (EPOCH + pd.Timedelta(days=payload["latest"])).date()
     output = dated_folder(OUTPUT_ROOT, as_of) / f"UO Capital. Fixed Income Market Dashboard. {as_of:%m.%d.%y}.html"
-    output.write_text(html, encoding="utf-8")
-    print(f"Built {output.relative_to(BASE)}  ({len(payload['series'])} series, as of {as_of:%a %m/%d/%y}, "
-          f"{output.stat().st_size / 1e6:.1f} MB)")
+    if output.exists() and same_page(output.read_text(encoding="utf-8"), html):
+        print(f"Already up to date: {output.relative_to(BASE)} has the same data (as of {as_of:%a %m/%d/%y}),\n"
+              "so it was not rebuilt.")
+    else:
+        output.write_text(html, encoding="utf-8")
+        print(f"Built {output.relative_to(BASE)}  ({len(payload['series'])} series, as of {as_of:%a %m/%d/%y}, "
+              f"{output.stat().st_size / 1e6:.1f} MB)")
     if missing:
         print(f"Skipped (not downloaded yet, or too little history to show): {', '.join(missing)}")
     if "--no-open" not in sys.argv:

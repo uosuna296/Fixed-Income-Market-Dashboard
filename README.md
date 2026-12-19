@@ -4,7 +4,7 @@
 
 An interactive, investment-committee-style market dashboard built in Python from FRED economic data: rates and the Treasury curve, inflation, credit spreads, the economy, market stress, and after-tax yield curves by state of residence.
 
-![Market dashboard overview](docs/screenshots/overview.png)
+![Market dashboard overview](app/docs/screenshots/overview.png)
 
 ## Any chart → a ready-to-present slide
 
@@ -12,7 +12,7 @@ Click a chart title (or ⤢ Expand) to open it on its own, then download it as a
 
 | Expanded chart with export options | The exported PowerPoint slide |
 |---|---|
-| ![Expanded chart with export buttons](docs/screenshots/export.png) | ![Exported PowerPoint slide](docs/screenshots/export_slide.png) |
+| ![Expanded chart with export buttons](app/docs/screenshots/export.png) | ![Exported PowerPoint slide](app/docs/screenshots/export_slide.png) |
 
 ## What it does
 
@@ -28,7 +28,7 @@ Click a chart title (or ⤢ Expand) to open it on its own, then download it as a
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r app/requirements.txt
 cp .env.example .env        # then paste your free FRED API key into .env
 ```
 
@@ -36,10 +36,14 @@ Get a key at https://fred.stlouisfed.org/docs/api/api_key.html
 
 ## Use
 
+Double-click **Build Dashboard.command** (downloads what's new, then builds and opens the dashboard) or **Update Data.command** (downloads only). From Terminal in this folder:
+
 ```bash
-python update_data.py       # first run downloads history since 2000; later runs fetch only what's new
-python build_dashboard.py   # writes the dashboard and opens it
+python app/update_data.py       # first run downloads history since 2000; later runs fetch only what's new
+python app/build_dashboard.py   # writes the dashboard (or says it is already up to date) and opens it
 ```
+
+An update less than an hour old (or from earlier the same day on a market holiday) isn't repeated; add `--force` to check FRED anyway.
 
 Everything is filed by **SIFMA US bond market business day** (bond holidays like Columbus Day and Veterans Day count as closed):
 
@@ -62,6 +66,7 @@ output/
 ## Tests
 
 ```bash
+cd app
 pip install pytest
 npm ci        # optional: jsdom, for the browser checks of the page itself (needs Node)
 pytest
@@ -73,11 +78,11 @@ The suite checks the calendar-matched transforms (including a missing release), 
 
 | Rates & Curve | Inflation |
 |---|---|
-| ![Rates and curve page](docs/screenshots/rates.png) | ![Inflation page](docs/screenshots/inflation.png) |
+| ![Rates and curve page](app/docs/screenshots/rates.png) | ![Inflation page](app/docs/screenshots/inflation.png) |
 
-![After-tax yield curves by state of residence](docs/screenshots/aftertax.png)
+![After-tax yield curves by state of residence](app/docs/screenshots/aftertax.png)
 
-- **Summary** – the landing page: every series by group with level, changes, z-score and range; click a row to open its chart, or jump to its page. Column labels stay visible while scrolling
+- **Summary** – the landing page: every series by group with level, changes, z-score and range; click a row to go to that chart on its page (Back returns to the list). Column labels stay visible while scrolling
 - **Overview** – Treasury curve, 2s10s, and a market monitor table with 1W/1M/3M/YTD/1Y changes, z-scores and lookback ranges
 - **Rates & Curve** – curve vs any compare date (with 1M–5Y shortcuts), curve change in bp, curve spreads with standard-deviation bands, series explorer
 - **Inflation** – CPI and PCE (YoY), breakevens, 5y5y, TIPS real yields
@@ -88,14 +93,16 @@ The suite checks the calendar-matched transforms (including a missing release), 
 
 ## Files
 
+The project folder holds only what you use: the two `.command` launchers, `data/` and `output/`. All the code is in `app/`:
+
 | File | Purpose |
 |---|---|
-| `bond_calendar.py` | SIFMA business-day calendar (pandas_market_calendars): holidays, prior business day, dated folders |
-| `series.py` | The FRED series catalog: names, groups, display type, transforms |
-| `update_data.py` | Pulls FRED data into a local SQLite database incrementally, refreshes the Excel/CSV copies, archives a dated snapshot |
-| `build_dashboard.py` | Applies transforms, adds curve spreads, packs the data into the HTML dashboard |
-| `tests/` | pytest suite (runs in GitHub Actions) |
-| `dashboard_template.html` | Layout, styling, interactivity and slide export (Plotly.js, PptxGenJS, jsPDF) |
+| `app/bond_calendar.py` | SIFMA business-day calendar (pandas_market_calendars): holidays, prior business day, dated folders |
+| `app/series.py` | The FRED series catalog: names, groups, display type, transforms |
+| `app/update_data.py` | Pulls FRED data into a local SQLite database incrementally, refreshes the Excel/CSV copies, archives a dated snapshot |
+| `app/build_dashboard.py` | Applies transforms, adds curve spreads, packs the data into the HTML dashboard |
+| `app/tests/` | pytest suite (runs in GitHub Actions) |
+| `app/dashboard_template.html` | Layout, styling, interactivity and slide export (Plotly.js, PptxGenJS, jsPDF) |
 
 ## Built with
 

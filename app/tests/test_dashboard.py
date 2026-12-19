@@ -140,13 +140,17 @@ def test_refresh_removes_observations_fred_withdrew(tmp_path):
     assert rows == [("2026-01-02", 4.1), ("2026-01-06", 4.35)]                  # older history kept
 
 
-def test_update_keeps_cached_data_when_fred_returns_nothing(tmp_path, monkeypatch):
+@pytest.mark.parametrize("obs", [[], [{"date": "2026-01-02", "value": "."}]])   # nothing / only missing markers
+def test_empty_answer_from_fred_is_a_failure_that_keeps_cached_data(tmp_path, monkeypatch, obs):
     con = ud.connect(tmp_path / "test.db")
     ud.store(con, "DGS10", [("2026-01-02", 4.1)])
     monkeypatch.setattr(ud, "fred_get", lambda endpoint, *a, **k:
-                        {"seriess": [{}]} if endpoint == "series" else {"observations": [], "count": 0})
-    ud.update_series(con, "DGS10", "key", full=True)
+                        {"seriess": [{"title": "new"}]} if endpoint == "series"
+                        else {"observations": obs, "count": len(obs)})
+    with pytest.raises(RuntimeError, match="no observations"):     # not counted as a fresh update
+        ud.update_series(con, "DGS10", "key", full=True)
     assert con.execute("SELECT COUNT(*) FROM observations").fetchone()[0] == 1
+    assert con.execute("SELECT COUNT(*) FROM series_meta").fetchone()[0] == 0
 
 
 def test_update_reconciles_the_fetched_window(tmp_path, monkeypatch):
@@ -175,9 +179,10 @@ def test_update_reports_latest_date_after_withdrawals(tmp_path, monkeypatch):
     con = ud.connect(tmp_path / "test.db")
     ud.store(con, "DGS10", [("2026-01-02", 4.1), ("2026-06-01", 4.2)])
     monkeypatch.setattr(ud, "fred_get", lambda endpoint, *a, **k: {"seriess": [{}]} if endpoint == "series"
-                        else {"observations": [{"date": "2026-06-01", "value": "."}], "count": 1})
+                        else {"observations": [{"date": "2026-05-29", "value": "4.15"},
+                                               {"date": "2026-06-01", "value": "."}], "count": 2})
     n, latest = ud.update_series(con, "DGS10", "key")
-    assert (n, latest) == (0, "2026-01-02")                  # not the withdrawn 2026-06-01
+    assert (n, latest) == (1, "2026-05-29")                  # not the withdrawn 2026-06-01
 
 
 # ---------- download safety ----------
@@ -230,7 +235,8 @@ def test_low_frequency_series_always_redownload_full_history(tmp_path, monkeypat
     con = ud.connect(tmp_path / "test.db")
     ud.store(con, "CPIAUCSL", [("2026-10-01", 320.0)])
     calls = []
-    monkeypatch.setattr(ud, "fred_get", fake_fred({"frequency_short": freq}, [], calls))
+    monkeypatch.setattr(ud, "fred_get", fake_fred({"frequency_short": freq},
+                                                  [{"date": "2026-11-01", "value": "321.0"}], calls))
     ud.update_series(con, "CPIAUCSL", KEY)
     assert (calls[-1]["observation_start"] == ud.START_DATE) is full_history
 
@@ -251,22 +257,29 @@ def test_incomplete_or_malformed_response_changes_nothing(tmp_path, monkeypatch,
     assert con.execute("SELECT COUNT(*) FROM series_meta").fetchone()[0] == 0   # metadata untouched too
 
 
-def run_main(tmp_path, monkeypatch, fail):
+def run_main(tmp_path, monkeypatch, fail, export=lambda con: None, rows=()):
     db = tmp_path / "test.db"
     real_connect = ud.connect
     monkeypatch.setattr(ud, "connect", lambda path=db: real_connect(db))
+    monkeypatch.setattr(ud, "LOCK_PATH", tmp_path / ".update.lock")
+    for name in ("XLSX_PATH", "CSV_PATH"):
+        (tmp_path / name).touch()
+        monkeypatch.setattr(ud, name, tmp_path / name)
     monkeypatch.setattr(ud, "load_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("FRED_API_KEY", KEY)
     monkeypatch.setattr(ud.time, "sleep", lambda s: None)
-    monkeypatch.setattr(ud, "export", lambda con: None)
-    monkeypatch.setattr(ud, "archive_snapshot", lambda con: None)
+    monkeypatch.setattr(ud, "export", export)
+    monkeypatch.setattr(ud, "ARCHIVE", tmp_path / "archive")
+    monkeypatch.setattr(ud, "archive_snapshot",
+                        lambda con: (ud.snapshot_path(con, make_folder=True) or tmp_path / "none").touch())
     monkeypatch.setattr(ud.sys, "argv", ["update_data.py"])
 
-    def update(con, sid, api_key, full=False):
+    def fetch(sid, api_key, cached, latest):
         if sid in fail:
             raise RuntimeError(f"boom for url?api_key={api_key}")
-        return 0, None
-    monkeypatch.setattr(ud, "update_series", update)
+        obs = [{"date": d, "value": str(v)} for d, v in rows]
+        return {"meta": None, "start": "2026-01-01", "observations": obs, "rows": list(rows)}
+    monkeypatch.setattr(ud, "fetch_series", fetch)
     ud.main()
 
 
@@ -300,3 +313,206 @@ def test_dashboard_page_in_a_browser(tmp_path):
     page = tmp_path / "dashboard.html"
     page.write_text(bd.page_html(payload), encoding="utf-8")
     subprocess.run(["node", Path(__file__).with_name("dashboard.cjs"), page], check=True)
+
+
+# ---------- "already up to date" ----------
+def test_same_page_ignores_only_the_build_date():
+    page = '{"series":{"DGS10":1},"built":"2026-12-18"}'
+    assert bd.same_page(page, page.replace("2026-12-18", "2026-12-19"))
+    assert not bd.same_page(page, page.replace('"DGS10":1', '"DGS10":2'))
+
+
+def test_fingerprint_changes_only_when_data_changes(tmp_path):
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "DGS10", [("2026-01-02", 4.1)])
+    first = ud.fingerprint(con)
+    ud.store(con, "DGS10", [("2026-01-02", 4.1)])                 # same data again
+    assert ud.fingerprint(con) == first
+    ud.store(con, "DGS10", [("2026-01-02", 4.15)])                # a revision
+    assert ud.fingerprint(con) != first
+
+
+def test_update_says_when_there_is_no_new_data(tmp_path, monkeypatch, capsys):
+    run_main(tmp_path, monkeypatch, fail=set())
+    assert "No new data" in capsys.readouterr().out
+
+
+# ---------- not repeating a fresh update ----------
+def test_recent_update_is_not_repeated(tmp_path):
+    from datetime import datetime
+    con = ud.connect(tmp_path / "test.db")
+    assert ud.recently_updated(con) is None                              # never updated
+    with con:
+        con.execute("INSERT INTO update_runs (finished_at) VALUES (?)", ("2026-12-17T09:00:00",))   # a Thursday
+    assert ud.recently_updated(con, datetime(2026, 12, 17, 9, 30))       # 30 min later: skip
+    assert ud.recently_updated(con, datetime(2026, 12, 17, 10, 30)) is None   # 90 min later, business day: check
+    with con:
+        con.execute("INSERT INTO update_runs (finished_at) VALUES (?)", ("2026-12-19T07:00:00",))   # a Saturday
+    assert ud.recently_updated(con, datetime(2026, 12, 19, 18, 0))       # later the same weekend day: skip
+    assert ud.recently_updated(con, datetime(2026, 12, 20, 9, 0)) is None     # next day: check
+
+
+def test_second_run_skips_fred_unless_forced(tmp_path, monkeypatch, capsys):
+    run_main(tmp_path, monkeypatch, fail=set())                          # complete run: recorded
+    capsys.readouterr()
+    monkeypatch.setattr(ud, "fetch_series", lambda *a, **k: pytest.fail("FRED should not be checked"))
+    ud.main()
+    assert "Already up to date" in capsys.readouterr().out
+    calls = []
+    monkeypatch.setattr(ud, "fetch_series", lambda sid, *a: calls.append(sid) or
+                        {"meta": None, "start": "2026-01-01", "observations": [], "rows": []})
+    monkeypatch.setattr(ud.sys, "argv", ["update_data.py", "--force"])
+    ud.main()
+    assert len(calls) == len(ud.SERIES)
+
+
+def test_partial_failure_is_not_recorded_as_an_update(tmp_path, monkeypatch):
+    run_main(tmp_path, monkeypatch, fail={"DGS10"})
+    assert ud.last_run(ud.connect(tmp_path / "test.db")) is None
+
+
+def test_series_details_are_reused_for_a_week(tmp_path, monkeypatch):
+    con = ud.connect(tmp_path / "test.db")
+    calls = []
+    monkeypatch.setattr(ud, "fred_get", lambda endpoint, *a, **k: calls.append(endpoint) or
+                        ({"seriess": [{"frequency_short": "M", "title": "CPI"}]} if endpoint == "series"
+                         else {"observations": [{"date": "2026-11-01", "value": "321.0"}], "count": 1}))
+    ud.update_series(con, "CPIAUCSL", KEY)
+    ud.update_series(con, "CPIAUCSL", KEY)
+    assert calls == ["series", "series/observations", "series/observations"]   # details fetched once
+    with con:
+        con.execute("UPDATE series_meta SET pulled_at = '2000-01-01'")
+    ud.update_series(con, "CPIAUCSL", KEY)
+    assert calls[-2:] == ["series", "series/observations"]                     # stale: fetched again
+
+
+def test_rate_limit_spaces_requests(monkeypatch):
+    clock = {"t": 0.0}
+    monkeypatch.setattr(ud.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(ud.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+    limit = ud.RateLimit(calls=3, per=60)
+    for _ in range(3):
+        limit.wait()
+    assert clock["t"] == 0                                   # first 3 go straight out
+    limit.wait()
+    assert clock["t"] == 60                                  # the 4th waits for the window to clear
+
+
+def test_rate_limited_request_is_retried(monkeypatch):
+    answers = iter([FakeResponse(429), FakeResponse(429), FakeResponse(200, {"ok": 1})])
+    monkeypatch.setattr(ud.requests, "get", lambda *a, **k: next(answers))
+    monkeypatch.setattr(ud.time, "sleep", lambda s: None)
+    assert ud.fred_get("series", KEY) == {"ok": 1}
+
+
+def test_failed_run_after_a_success_is_not_treated_as_up_to_date(tmp_path, monkeypatch, capsys):
+    run_main(tmp_path, monkeypatch, fail=set())                          # complete run at, say, 9:00
+    monkeypatch.setattr(ud.sys, "argv", ["update_data.py", "--force"])
+    real_fetch = ud.fetch_series
+    monkeypatch.setattr(ud, "fetch_series", lambda sid, *a: (_ for _ in ()).throw(RuntimeError("429"))
+                        if sid == "DGS10" else real_fetch(sid, *a))
+    ud.main()                                                            # forced run, DGS10 fails
+    assert ud.last_run(ud.connect(tmp_path / "test.db")) is None
+    capsys.readouterr()
+    monkeypatch.setattr(ud.sys, "argv", ["update_data.py"])
+    ud.main()                                                            # ordinary run tries again
+    assert "Already up to date" not in capsys.readouterr().out
+
+
+def test_run_that_stops_partway_is_not_treated_as_up_to_date(tmp_path):
+    con = ud.connect(tmp_path / "test.db")
+    ud.finish_run(con, ud.start_run(con))
+    assert ud.last_run(con)
+    ud.start_run(con)                                                    # e.g. the window was closed
+    assert ud.last_run(con) is None
+
+
+def test_old_update_log_is_upgraded(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.db"
+    with sqlite3.connect(db) as old:
+        old.execute("CREATE TABLE update_runs (finished_at TEXT NOT NULL)")
+        old.execute("INSERT INTO update_runs VALUES ('2026-12-17T09:00:00')")
+    assert ud.last_run(ud.connect(db)) is not None                       # earlier runs count as complete
+
+
+def test_interrupted_export_is_redone_on_the_next_run(tmp_path, monkeypatch, capsys):
+    def crash(con):
+        raise OSError("disk full")
+    with pytest.raises(OSError):                                         # new data saved, export fails
+        run_main(tmp_path, monkeypatch, fail=set(), export=crash, rows=[("2026-01-02", 4.1)])
+    exports = []
+    run_main(tmp_path, monkeypatch, fail=set(), export=exports.append, rows=[("2026-01-02", 4.1)])
+    assert "No new data" in capsys.readouterr().out and len(exports) == 1   # nothing new, still rewritten
+    monkeypatch.setattr(ud.sys, "argv", ["update_data.py", "--force"])
+    ud.main()
+    assert len(exports) == 1                                             # now current: not rewritten again
+
+
+def test_fingerprint_sees_changed_series_details(tmp_path):
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "DGS10", [("2026-01-02", 4.1)], meta={"title": "10Y", "units": "Percent"})
+    first = ud.fingerprint(con)
+    ud.store(con, "DGS10", [], meta={"title": "10Y", "units": "Percent, Not Seasonally Adjusted"})
+    assert ud.fingerprint(con) != first
+
+
+def test_interrupted_write_leaves_the_old_file(tmp_path):
+    path = tmp_path / "Market Data.csv"
+    path.write_text("old")
+    with pytest.raises(OSError):
+        with ud.replacing(path) as tmp:
+            tmp.write_text("half")
+            raise OSError("stopped")
+    assert path.read_text() == "old" and list(tmp_path.iterdir()) == [path]
+    with ud.replacing(path) as tmp:
+        tmp.write_text("new")
+    assert path.read_text() == "new" and list(tmp_path.iterdir()) == [path]
+
+
+def test_second_update_waits_for_the_first(tmp_path, capsys):
+    import threading
+    lock, order = tmp_path / ".update.lock", []
+    with ud.update_lock(lock):
+        t = threading.Thread(target=lambda: [order.append("second") for _ in [ud.update_lock(lock).__enter__()]])
+        t.start()
+        t.join(0.3)
+        assert t.is_alive() and order == []                              # blocked while the first runs
+        order.append("first done")
+    t.join(2)
+    assert order == ["first done", "second"]
+    assert "waiting for it to finish" in capsys.readouterr().out
+
+
+def test_failed_publish_forgets_what_the_files_showed(tmp_path, monkeypatch):
+    # published A; writing B fails after the CSV is replaced; if the data later goes back to A,
+    # the files must still be rewritten
+    con = ud.connect(tmp_path / "test.db")
+    monkeypatch.setattr(ud, "export", lambda con: None)
+    monkeypatch.setattr(ud, "archive_snapshot", lambda con: None)
+    ud.publish(con, "A")
+    monkeypatch.setattr(ud, "export", lambda con: (_ for _ in ()).throw(OSError("Excel write failed")))
+    with pytest.raises(OSError):
+        ud.publish(con, "B")
+    assert ud.published_fingerprint(con) is None
+
+
+@pytest.mark.parametrize("lost", ["csv", "xlsx", "snapshot"])
+def test_deleted_file_is_rewritten_without_downloading_again(tmp_path, monkeypatch, capsys, lost):
+    exports = []
+    run_main(tmp_path, monkeypatch, fail=set(), export=exports.append, rows=[("2026-01-02", 4.1)])
+    assert len(exports) == 1
+    con = ud.connect(tmp_path / "test.db")
+    {"csv": ud.CSV_PATH, "xlsx": ud.XLSX_PATH, "snapshot": ud.snapshot_path(con)}[lost].unlink()
+    monkeypatch.setattr(ud, "fetch_series", lambda *a, **k: pytest.fail("FRED should not be checked"))
+    ud.main()                                                            # within the hour
+    assert len(exports) == 2 and "Already up to date" in capsys.readouterr().out
+    assert ud.snapshot_path(con).exists()
+
+
+def test_renamed_series_rewrites_the_files(tmp_path, monkeypatch):
+    con = ud.connect(tmp_path / "test.db")
+    ud.store(con, "DGS10", [("2026-01-02", 4.1)])
+    first = ud.fingerprint(con)
+    monkeypatch.setitem(ud.SERIES, "DGS10", ("10Y Treasury (renamed)",) + ud.SERIES["DGS10"][1:])
+    assert ud.fingerprint(con) != first                                  # same data, new label
