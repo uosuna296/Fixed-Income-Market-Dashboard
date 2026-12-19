@@ -59,9 +59,9 @@
   .btn.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
   .btn.primary:hover { background: var(--navy-2); }
   .btn.mini { padding: 3px 7px; font-size: 11px; }
-  .expand { border: 1px solid transparent; background: none; color: var(--muted); border-radius: 6px; padding: 3px 7px;
-            font: 500 12px Inter, sans-serif; cursor: pointer; white-space: nowrap; }
-  .expand:hover { color: var(--navy); border-color: var(--line); background: var(--light); }
+  .expand { border: 1px solid #CBD2D9; background: #fff; color: var(--navy); border-radius: 6px; padding: 4px 10px;
+            font: 600 12px Inter, sans-serif; cursor: pointer; white-space: nowrap; }
+  .expand:hover { border-color: var(--gold); background: #FBF6E6; }
   .card h3.clickable { cursor: pointer; } .card h3.clickable:hover { text-decoration: underline; text-decoration-color: var(--gold); }
   .card-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .presets { display: inline-flex; gap: 3px; }
@@ -114,7 +114,20 @@
   .range { position: relative; width: 120px; height: 6px; background: var(--light); border-radius: 3px; display: inline-block; vertical-align: middle; }
   .range .mid { position: absolute; top: -3px; width: 1px; height: 12px; background: var(--muted); }
   .range .pt { position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--navy); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--navy); }
-  .table-wrap { overflow-x: auto; }
+  /* Column labels stay visible under the sticky controls bar while the page scrolls
+     (--sticky-top is set from the bar's height). Horizontal scrolling would stop the header
+     sticking to the page, so it is only used on narrow screens. */
+  .table-wrap table { border-collapse: separate; border-spacing: 0; }   /* sticky cells paint reliably */
+  .table-wrap thead th { position: sticky; top: var(--sticky-top, 0px); z-index: 2; background: #fff;
+                         box-shadow: inset 0 -1px 0 var(--line); }
+  /* White strip above the frozen header so no sliver of the row scrolling beneath shows through */
+  .table-wrap thead th::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 14px; background: #fff; }
+  tbody tr.link { cursor: pointer; }
+  tbody tr.link:hover td { background: #FBF6E6; }
+  tbody tr.link:hover td.name { text-decoration: underline; text-decoration-color: var(--gold); }
+  .jump { border: 0; background: none; color: var(--grey); font: 500 12px Inter, sans-serif; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+  .jump:hover { color: var(--navy); background: var(--light); }
+  @media (max-width: 900px) { .table-wrap { overflow-x: auto; } }
   .inputs { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0 12px; }
   .inputs .control { flex-direction: column; align-items: flex-start; gap: 4px; }
   .inputs .control.valuation { min-width: 360px; align-items: stretch; }
@@ -202,7 +215,7 @@
 <footer>
   Source: Federal Reserve Bank of St. Louis (FRED). ICE BofA spreads © ICE Data Indices, LLC, via FRED.
   Average and standard-deviation bands and z-scores use the selected lookback window ending on the as-of date.
-  Click any chart title or Expand to open it on its own and export it as CSV, PNG, or a PowerPoint or PDF slide.
+  Click any chart title or Expand, or any row on the Summary page, to open a chart on its own and export it as CSV, PNG, or a PowerPoint or PDF slide.
   As-of dates follow the SIFMA US bond market calendar.
   For internal discussion only; not investment advice. UO Capital is a fictional firm.
 </footer>
@@ -219,7 +232,7 @@ const CONFIG = { displaylogo: false, responsive: true,
 
 const DEFAULTS = () => ({ asOf: D.latest, lookback: "5Y", bands: { avg: true, sd1: true, sd2: true },
                           compare: null, explore: "DGS10", at: null });
-const state = Object.assign({ tab: "overview" }, DEFAULTS());
+const state = Object.assign({ tab: "summary" }, DEFAULTS());
 
 // ---------- Helpers ----------
 const iso = d => new Date(d * DAY).toISOString().slice(0, 10);
@@ -599,32 +612,67 @@ function renderOverview(main) {
   const g = curveCards(main, false);
   seriesChart(g, "T2S10S");
 
-  section(main, `Market monitor · z-scores and ranges over ${state.lookback}`);
-  const wrap = el("div", "card table-wrap"); main.appendChild(wrap);
+  section(main, `Market monitor · z-scores and ranges over ${state.lookback} · click a row to open its chart`);
+  monitorTable(main, OVERVIEW);
+}
+
+// One table row per series: level, changes, z-score and range. Rows open the series' chart.
+function monitorRow(id, jump = false) {
+  const s = S[id]; if (!s) return "";
+  const cur = valueAt(id, state.asOf); if (!cur) return "";
   const ytdEnd = fromIso(`${new Date(state.asOf * DAY).getUTCFullYear() - 1}-12-31`);
+  const w = windowOf(id, startDay(), state.asOf), st = stats(w.v);
+  const z = st && st.sd > 0 ? (cur.v - st.mean) / st.sd : null;
+  const pos = st && st.max > st.min ? ((cur.v - st.min) / (st.max - st.min)) * 100 : 50;
+  const mid = st && st.max > st.min ? ((st.mean - st.min) / (st.max - st.min)) * 100 : 50;
+  const tab = TABS.find(t => t.id === GROUP_TAB[s.g]);
+  return `<tr class="link" data-id="${id}" title="Open the ${s.n} chart"><td class="name">${s.n}</td><td class="lvl">${fmt(s.k, cur.v)}</td><td class="${staleness(id, cur.d) ? "stale" : "dim"}" title="${staleness(id, cur.d) ? "Stale: older than this series' normal release cadence" : "Latest observation"}">${iso(cur.d)}</td>` +
+    (isLowFreq(id)
+      ? chgCell(null) + chgCell(change(s.k, cur, monthsBack(id, cur, 1))) + chgCell(change(s.k, cur, monthsBack(id, cur, 3)))
+      : [7, 30, 91].map(n => chgCell(change(s.k, cur, valueAt(id, state.asOf - n)))).join("")) +
+    chgCell(change(s.k, cur, valueAt(id, ytdEnd))) +
+    chgCell(change(s.k, cur, isLowFreq(id) ? monthsBack(id, cur, 12) : valueAt(id, state.asOf - 365))) +
+    `<td>${z == null ? "—" : `<span class="chip ${zClass(z)}">${z >= 0 ? "+" : ""}${z.toFixed(2)}</span>`}</td>` +
+    `<td title="${st ? `min ${fmt(s.k, st.min)} · avg ${fmt(s.k, st.mean)} · max ${fmt(s.k, st.max)}` : ""}">
+       <span class="range"><span class="mid" style="left:${mid}%"></span><span class="pt" style="left:${pos}%"></span></span></td>` +
+    (jump ? `<td>${tab ? `<button class="jump" data-tab="${tab.id}" title="Go to the ${tab.name} page">${tab.name} →</button>` : ""}</td>` : "") + `</tr>`;
+}
+function monitorTable(main, groups, jump = false) {
+  const wrap = el("div", "card table-wrap"); main.appendChild(wrap);
   let html = `<table><thead><tr><th>Series</th><th>Level</th><th>Date</th><th>1W</th><th>1M</th><th>3M</th>
-    <th>YTD</th><th>1Y</th><th>z-score</th><th>${state.lookback} range</th></tr></thead><tbody>`;
-  for (const [group, ids] of OVERVIEW) {
-    html += `<tr class="group"><td colspan="10">${group}</td></tr>`;
-    for (const id of ids) {
-      const s = S[id]; if (!s) continue;
-      const cur = valueAt(id, state.asOf); if (!cur) continue;
-      const w = windowOf(id, startDay(), state.asOf), st = stats(w.v);
-      const z = st && st.sd > 0 ? (cur.v - st.mean) / st.sd : null;
-      const pos = st && st.max > st.min ? ((cur.v - st.min) / (st.max - st.min)) * 100 : 50;
-      const mid = st && st.max > st.min ? ((st.mean - st.min) / (st.max - st.min)) * 100 : 50;
-      html += `<tr><td class="name">${s.n}</td><td class="lvl">${fmt(s.k, cur.v)}</td><td class="${staleness(id, cur.d) ? "stale" : "dim"}" title="${staleness(id, cur.d) ? "Stale: older than this series' normal release cadence" : "Latest observation"}">${iso(cur.d)}</td>` +
-        (isLowFreq(id)
-          ? chgCell(null) + chgCell(change(s.k, cur, monthsBack(id, cur, 1))) + chgCell(change(s.k, cur, monthsBack(id, cur, 3)))
-          : [7, 30, 91].map(n => chgCell(change(s.k, cur, valueAt(id, state.asOf - n)))).join("")) +
-        chgCell(change(s.k, cur, valueAt(id, ytdEnd))) +
-        chgCell(change(s.k, cur, isLowFreq(id) ? monthsBack(id, cur, 12) : valueAt(id, state.asOf - 365))) +
-        `<td>${z == null ? "—" : `<span class="chip ${zClass(z)}">${z >= 0 ? "+" : ""}${z.toFixed(2)}</span>`}</td>` +
-        `<td title="${st ? `min ${fmt(s.k, st.min)} · avg ${fmt(s.k, st.mean)} · max ${fmt(s.k, st.max)}` : ""}">
-           <span class="range"><span class="mid" style="left:${mid}%"></span><span class="pt" style="left:${pos}%"></span></span></td></tr>`;
-    }
+    <th>YTD</th><th>1Y</th><th>z-score</th><th>${state.lookback} range</th>${jump ? "<th>Page</th>" : ""}</tr></thead><tbody>`;
+  for (const [group, ids] of groups) {
+    const rows = ids.map(id => monitorRow(id, jump)).join("");
+    if (rows) html += `<tr class="group"><td colspan="${jump ? 11 : 10}">${group}</td></tr>` + rows;
   }
   wrap.innerHTML = html + "</tbody></table>";
+  wrap.querySelectorAll("tr.link").forEach(tr => tr.onclick = () => openSeries(tr.dataset.id));
+  wrap.querySelectorAll(".jump").forEach(b => b.onclick = e => { e.stopPropagation(); goTab(b.dataset.tab); });
+  return wrap;
+}
+
+// ---------- Summary: every series, grouped, each row opens its chart ----------
+const GROUP_TAB = { "Treasuries": "rates", "Curve Spreads": "rates", "Policy Rates": "rates",
+                    "Inflation Expectations": "inflation", "Inflation": "inflation", "Credit": "credit",
+                    "Economy": "economy", "Markets & Stress": "markets" };
+const GROUP_ORDER = ["Treasuries", "Curve Spreads", "Policy Rates", "Inflation Expectations", "Inflation",
+                     "Credit", "Economy", "Markets & Stress"];
+function renderSummary(main) {
+  section(main, `All series · ${Object.keys(S).length} indicators · click a row to open its chart, or jump to its page`);
+  const ids = Object.keys(S);
+  const groups = [...GROUP_ORDER, ...new Set(ids.map(id => S[id].g).filter(g => !GROUP_ORDER.includes(g)))]
+    .map(g => [g, ids.filter(id => S[id].g === g)]).filter(([, list]) => list.length);
+  monitorTable(main, groups, true);
+}
+
+// Open one series' chart on its own, from a table row (built off-screen, then shown in the modal)
+let modalHost = null;
+function openSeries(id) {
+  if (!S[id]) return;
+  if (modalHost) modalHost.remove();
+  modalHost = el("div"); modalHost.style.cssText = "position:absolute;left:-10000px;top:0;width:900px";
+  document.body.appendChild(modalHost);
+  openModal(seriesChart(modalHost, id));
 }
 
 // ---------- Rates ----------
@@ -775,6 +823,7 @@ function renderAfterTax(main) {
 
 // ---------- Tabs ----------
 const TABS = [
+  { id: "summary", name: "Summary", render: renderSummary },
   { id: "overview", name: "Overview", render: renderOverview },
   { id: "rates", name: "Rates & Curve", render: renderRates },
   { id: "inflation", name: "Inflation", render: m => {
@@ -844,6 +893,7 @@ function closeModal() {
   document.getElementById("modal").classList.remove("open");
   Plotly.purge("m-chart");
   modalCard = null;
+  if (modalHost) { modalHost.remove(); modalHost = null; }
 }
 
 // The chart's data as a table: one row per date (or category), one column per line, plus band levels
@@ -972,6 +1022,9 @@ function render() {
   TABS.find(t => t.id === state.tab).render(main);
   refit(main);
 }
+function goTab(id) {
+  state.tab = id; history.replaceState(null, "", "#" + id); render(); window.scrollTo(0, 0);
+}
 function refit(root) {
   requestAnimationFrame(() => root.querySelectorAll(".js-plotly-plot").forEach(p => {
     if (p.isConnected && p._fullLayout) Plotly.Plots.resize(p).catch(() => {});
@@ -986,8 +1039,13 @@ function refit(root) {
     `Investment Committee · as of ${nice(D.latest)} · SIFMA business days · source: FRED`;
   const tabs = document.getElementById("tabs");
   TABS.forEach(t => { const b = el("button", "", t.name); b.dataset.tab = t.id;
-    b.onclick = () => { state.tab = t.id; history.replaceState(null, "", "#" + t.id); render(); window.scrollTo(0, 0); };
+    b.onclick = () => goTab(t.id);
     tabs.appendChild(b); });
+  const controls = document.querySelector(".controls");          // table headers stick just below this bar
+  const stickyTop = () => document.documentElement.style.setProperty("--sticky-top", controls.offsetHeight + "px");
+  stickyTop();
+  if (window.ResizeObserver) new ResizeObserver(stickyTop).observe(controls);
+  else window.addEventListener("resize", stickyTop);
   const lb = document.getElementById("lookback");
   Object.keys(LOOKBACK).forEach(k => { const b = el("button", "", k); b.dataset.lb = k;
     b.onclick = () => { state.lookback = k; render(); }; lb.appendChild(b); });
