@@ -61,17 +61,34 @@ def connect(path=DB_PATH):
     return con
 
 
+def redact(text, api_key):
+    """Remove the API key from any text that might be printed."""
+    return str(text).replace(api_key, "<FRED_API_KEY>") if api_key else str(text)
+
+
 def fred_get(endpoint, api_key, **params):
+    """GET a FRED endpoint. Errors never include the request URL, which carries the API key."""
     params.update(api_key=api_key, file_type="json")
     for attempt in range(4):
-        r = requests.get(f"{API}/{endpoint}", params=params, timeout=30)
+        try:
+            r = requests.get(f"{API}/{endpoint}", params=params, timeout=30)
+        except requests.RequestException as e:
+            raise RuntimeError(f"could not reach FRED ({type(e).__name__})") from None
         if r.status_code == 429:  # rate limited: wait and retry
             time.sleep(5 * (attempt + 1))
             continue
         if r.status_code == 400:
-            raise ValueError(r.json().get("error_message", r.text))
-        r.raise_for_status()
-        return r.json()
+            try:
+                message = r.json().get("error_message", "bad request")
+            except ValueError:
+                message = "bad request"
+            raise ValueError(redact(message, api_key))
+        if not r.ok:
+            raise RuntimeError(f"FRED returned HTTP {r.status_code} for {endpoint}")
+        try:
+            return r.json()
+        except ValueError:
+            raise RuntimeError(f"FRED sent an unreadable response for {endpoint}") from None
     raise RuntimeError("FRED kept rate-limiting the request; try again in a minute.")
 
 
@@ -102,17 +119,30 @@ def store(con, series_id, rows, meta=None, replace_from=None):
 
 
 def update_series(con, series_id, api_key, full=False):
-    latest = None if full else last_date(con, series_id)
-    start = START_DATE if latest is None else \
-        (date.fromisoformat(latest) - timedelta(days=REVISION_DAYS)).isoformat()
     meta = fred_get("series", api_key, series_id=series_id)["seriess"][0]
+    latest = None if full else last_date(con, series_id)
+    # Weekly, monthly and quarterly series are small and get revised far back (CPI's seasonal
+    # factors are revised five years back every February), so they are always re-downloaded in
+    # full; otherwise a YoY change could divide a revised value by an out-of-date one a year
+    # earlier. Daily market series only re-pull the recent revision window.
+    daily = meta.get("frequency_short", "D") == "D"
+    start = START_DATE if latest is None or not daily else \
+        (date.fromisoformat(latest) - timedelta(days=REVISION_DAYS)).isoformat()
     payload = fred_get("series/observations", api_key, series_id=series_id, observation_start=start)
+    observations = payload.get("observations") if isinstance(payload, dict) else None
+    count = payload.get("count") if isinstance(payload, dict) else None
+    # FRED always reports how many observations match (a real integer; True/False don't count). A response without the list or the count,
+    # or with fewer observations than the count, is malformed or cut off: using it to reconcile
+    # would delete every newer cached value, so the series fails and nothing is changed.
+    if not isinstance(observations, list) or type(count) is not int or len(observations) != count:
+        got = len(observations) if isinstance(observations, list) else "no"
+        raise RuntimeError(f"incomplete or malformed response from FRED ({got} observations, "
+                           f"count {count}); nothing was changed")
     rows = parse_observations(payload)
     # Reconcile only the dates FRED actually returned (first observation, '.' markers included), and
     # only once the request has succeeded. Some series are rolling windows (FRED keeps ~10 years of
     # SP500), so deleting from `start` would erase older history that can never be re-fetched; an
     # empty response clears nothing, so a FRED hiccup can't wipe the cache either.
-    observations = payload.get("observations") or []
     first = min((o["date"] for o in observations), default=None)
     store(con, series_id, rows, meta, replace_from=max(start, first) if first else None)
     return len(rows), last_date(con, series_id)
@@ -233,13 +263,19 @@ def main():
             print(f"  [{i:2}/{len(SERIES)}] {sid:<14} {name:<36} {n:>6,} obs  latest {latest}")
         except Exception as e:  # keep going so one bad series doesn't stop the update
             failed.append(sid)
-            print(f"  [{i:2}/{len(SERIES)}] {sid:<14} FAILED: {e}")
+            print(f"  [{i:2}/{len(SERIES)}] {sid:<14} FAILED: {redact(e, api_key)}")
         time.sleep(0.6)  # stay well under FRED's 120 requests/minute
 
+    if len(failed) == len(SERIES):
+        # Nothing refreshed (no internet, FRED down, key rejected): stop with an error so the build
+        # step doesn't publish the old data as if it were current. Stored data is untouched.
+        sys.exit("\nEvery series failed to update, so nothing was refreshed and the dashboard was not rebuilt.\n"
+                 "Check your internet connection and FRED key, then try again.")
     total = con.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
     print(f"\nDone. {total:,} observations stored.")
     if failed:
-        print(f"Failed: {', '.join(failed)} (run again later; FRED occasionally times out)")
+        print(f"WARNING: {len(failed)} series failed and keep their previous data: {', '.join(failed)}\n"
+              "(run again later; FRED occasionally times out). The dashboard shows each one's latest date.")
     export(con)
     archive_snapshot(con)
 

@@ -63,10 +63,11 @@ output/
 
 ```bash
 pip install pytest
+npm ci        # optional: jsdom, for the browser checks of the page itself (needs Node)
 pytest
 ```
 
-The suite checks the calendar-matched transforms (including a missing release), unit conversions, storage and revisions, curve spreads and SIFMA holidays; it runs automatically on every push via GitHub Actions.
+The suite checks the calendar-matched transforms (including a missing release), unit conversions, storage and revisions, curve spreads, SIFMA holidays and download safety (API key never printed, incomplete or failed downloads change nothing). With Node and `npm ci`, it also runs the page's own script in a headless browser: the Summary page, chart windows, frozen table headers, same-day yield curves, gaps for missing releases, after-tax inputs and PowerPoint dates. It runs automatically on every push via GitHub Actions.
 
 ## Pages
 
@@ -76,6 +77,7 @@ The suite checks the calendar-matched transforms (including a missing release), 
 
 ![After-tax yield curves by state of residence](docs/screenshots/aftertax.png)
 
+- **Summary** – the landing page: every series by group with level, changes, z-score and range; click a row to open its chart, or jump to its page. Column labels stay visible while scrolling
 - **Overview** – Treasury curve, 2s10s, and a market monitor table with 1W/1M/3M/YTD/1Y changes, z-scores and lookback ranges
 - **Rates & Curve** – curve vs any compare date (with 1M–5Y shortcuts), curve change in bp, curve spreads with standard-deviation bands, series explorer
 - **Inflation** – CPI and PCE (YoY), breakevens, 5y5y, TIPS real yields

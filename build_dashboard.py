@@ -110,6 +110,12 @@ def build_payload(raw):
     }, missing
 
 
+def page_html(payload):
+    """The finished page: the template with the data embedded."""
+    data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
+    return TEMPLATE.read_text(encoding="utf-8").replace("__DASHBOARD_DATA__", data_json)
+
+
 def main():
     if not DB_PATH.exists():
         sys.exit("No data yet. Run `python update_data.py` first.")
@@ -120,8 +126,7 @@ def main():
     except ValueError as e:
         sys.exit(str(e))
 
-    data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    html = TEMPLATE.read_text(encoding="utf-8").replace("__DASHBOARD_DATA__", data_json)
+    html = page_html(payload)
     as_of = (EPOCH + pd.Timedelta(days=payload["latest"])).date()
     output = dated_folder(OUTPUT_ROOT, as_of) / f"UO Capital. Fixed Income Market Dashboard. {as_of:%m.%d.%y}.html"
     output.write_text(html, encoding="utf-8")
