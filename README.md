@@ -8,7 +8,7 @@ An interactive, investment-committee-style market dashboard built in Python from
 
 ## Any chart → a ready-to-present slide
 
-Click a chart title (or ⤢ Expand) to open it on its own, then download it as a **PowerPoint slide** with a native, editable chart (right-click → Edit Data), a **PDF slide**, a **PNG**, or the underlying data as **CSV**, exactly as filtered on screen.
+Click ⤢ Expand to open it on its own, then download it as a **PowerPoint slide** with a native, editable chart (right-click → Edit Data), a **PDF slide**, a **PNG**, or the underlying data as **CSV**, exactly as filtered on screen.
 
 | Expanded chart with export options | The exported PowerPoint slide |
 |---|---|

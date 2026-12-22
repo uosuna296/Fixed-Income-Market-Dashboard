@@ -50,7 +50,7 @@
   .datefield input[type=text]:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px rgba(11,37,69,0.12); }
   .datefield.bad input[type=text] { border-color: var(--red); box-shadow: 0 0 0 3px rgba(180,35,24,0.12); }
   .datefield .cal { position: absolute; right: 4px; border: 0; background: none; cursor: pointer; color: var(--grey);
-             font-size: 13px; padding: 2px 4px; border-radius: 4px; }
+             display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 5px; }
   .datefield .cal:hover { background: var(--light); color: var(--navy); }
   .datefield input[type=date] { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
   .asof-note.error { color: var(--red); background: #FDE7E5; }
@@ -62,19 +62,18 @@
   .expand { border: 1px solid #CBD2D9; background: #fff; color: var(--navy); border-radius: 6px; padding: 4px 10px;
             font: 600 12px Inter, sans-serif; cursor: pointer; white-space: nowrap; }
   .expand:hover { border-color: var(--gold); background: #FBF6E6; }
-  .card h3.clickable { cursor: pointer; } .card h3.clickable:hover { text-decoration: underline; text-decoration-color: var(--gold); }
   .card-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .presets { display: inline-flex; gap: 3px; }
   .modal { position: fixed; inset: 0; background: rgba(11,37,69,0.55); z-index: 50; display: none; align-items: center; justify-content: center; padding: 24px; }
   .modal.open { display: flex; }
-  .modal-box { background: #fff; border-radius: 12px; width: min(1400px, 100%); max-height: 100%; display: flex; flex-direction: column;
+  .modal-box { overflow-y: auto; background: #fff; border-radius: 12px; width: min(1400px, 100%); max-height: 100%; display: flex; flex-direction: column;
                padding: 18px 22px 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
   .modal-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; border-bottom: 3px solid var(--gold); padding-bottom: 10px; }
   .modal-head h2 { margin: 2px 0 0; font-size: 20px; color: var(--navy); }
   .firm-sm { color: var(--gold); font-weight: 700; letter-spacing: 0.12em; font-size: 11px; }
   .modal-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .btn.close { font-size: 14px; }
-  #m-chart { height: min(68vh, 640px); margin-top: 10px; }
+  #m-chart { min-height: 180px; height: min(68vh, 640px); margin-top: 10px; }
   .modal-foot { color: var(--muted); font-size: 11px; padding-top: 6px; }
   main { padding: 20px 28px 40px; max-width: 1600px; margin: 0 auto; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }
@@ -84,6 +83,7 @@
   .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .card h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--navy); }
   .card-sub { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; color: var(--grey); font-size: 12px; margin-top: 4px; }
+  .card-sub .gap-note { flex-basis: 100%; margin-top: -6px; font-size: 11px; line-height: 1.4; }
   .card-sub .big { font-size: 18px; font-weight: 700; color: var(--ink); }
   .chart { height: 270px; margin-top: 6px; }
   .chart.tall { height: 360px; }
@@ -218,7 +218,7 @@
 <footer>
   Source: Federal Reserve Bank of St. Louis (FRED). ICE BofA spreads © ICE Data Indices, LLC, via FRED.
   Average and standard-deviation bands and z-scores use the selected lookback window ending on the as-of date.
-  Click a row on the Summary page to go to that chart. Click any chart title or Expand to open it on its own and export it as CSV, PNG, or a PowerPoint or PDF slide.
+  Click a row on the Summary page to go to that chart. Click Expand to open it on its own and export it as CSV, PNG, or a PowerPoint or PDF slide.
   As-of dates follow the SIFMA US bond market calendar.
   For internal discussion only; not investment advice. UO Capital is a fictional firm.
 </footer>
@@ -291,7 +291,14 @@ function dateField(value, onPick, { onError = () => {}, title = "Type a date as 
   const wrap = el("span", "datefield");
   const box = el("input"); box.type = "text"; box.value = fmtUS(value); box.title = title;
   box.placeholder = "MM/DD/YYYY"; box.inputMode = "numeric"; box.maxLength = 10; box.autocomplete = "off";
-  const cal = el("button", "cal", "📅"); cal.type = "button"; cal.title = "Pick from a calendar";
+  const cal = el("button", "cal", `
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="16" rx="3"/>
+      <path d="M7.5 3v4m9-4v4M3 10.5h18"/>
+    </svg>`);
+  cal.type = "button"; cal.title = "Pick from a calendar";
+  cal.setAttribute("aria-label", cal.title);
   const native = el("input"); native.type = "date"; native.tabIndex = -1;
   native.min = iso(BD[0]); native.max = iso(D.latest);
   wrap.append(box, cal, native);
@@ -416,7 +423,7 @@ function baseLayout(extra = {}) {
     margin: { l: 52, r: 14, t: 8, b: 30 }, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
     font: { family: "Inter, -apple-system, Helvetica, Arial, sans-serif", size: 11, color: "#5C6B7A" },
     hovermode: "x unified", hoverlabel: { bgcolor: "#fff", bordercolor: "#E4E7EB", font: { color: "#1F2933" } },
-    xaxis: { showgrid: false, linecolor: "#CBD2D9", ticks: "outside", tickcolor: "#CBD2D9",
+    xaxis: { showgrid: false, linecolor: "#CBD2D9", ticks: "",
              hoverformat: "%b %d, %Y",
              tickformatstops: [{ dtickrange: [null, "M1"], value: "%b %d" },       // zoomed in: "Oct 15"
                                { dtickrange: ["M1", null], value: "%b %y" }] },    // otherwise: "Sep 19"
@@ -431,23 +438,22 @@ const hline = (x0, x1, y, dash = "dot") => ({ type: "line", xref: "x", yref: "y"
 
 // Average and standard-deviation bands, labelled at the right edge
 function drawBands(shapes, annotations, b) {
-  const show = state.bands, lab = (y, text) => annotations.push({ x: b.x1, y, xref: "x", yref: "y", text,
-    showarrow: false, xanchor: "right", yanchor: "bottom", font: { size: 9, color: "#B7791F" },
-    bgcolor: "rgba(255,255,255,0.8)", borderpad: 1 });
+  const show = state.bands, lab = (y, text) => annotations.push({ x: 1, xref: "paper", xshift: 6, y, yref: "y", text,
+    showarrow: false, xanchor: "left", yanchor: "middle", font: { size: 10, color: "#906016" },
+    borderpad: 0 });
   if (show.sd2) {
     shapes.push(band(b.x0, b.x1, b.mean - 2 * b.sd, b.mean + 2 * b.sd, "rgba(201,162,39,0.07)"));
-    lab(b.mean + 2 * b.sd, "+2 std dev"); lab(b.mean - 2 * b.sd, "−2 std dev");
+    lab(b.mean + 2 * b.sd, "+2σ"); lab(b.mean - 2 * b.sd, "−2σ");
   }
   if (show.sd1) {
     shapes.push(band(b.x0, b.x1, b.mean - b.sd, b.mean + b.sd, "rgba(201,162,39,0.15)"));
-    lab(b.mean + b.sd, "+1 std dev"); lab(b.mean - b.sd, "−1 std dev");
+    lab(b.mean + b.sd, "+1σ"); lab(b.mean - b.sd, "−1σ");
   }
-  if (show.avg) { shapes.push(hline(b.x0, b.x1, b.mean)); lab(b.mean, "Average"); }
+  if (show.avg) { shapes.push(hline(b.x0, b.x1, b.mean)); lab(b.mean, "Avg"); }
 }
 
-// Plot into a card and make it openable on its own (title click or the Expand button)
-// Fit the y-axis to the data actually in view (bands can extend past it), and refit on zoom/pan.
-function visibleYRange(gd) {
+// Include enabled bands in the full view. Zooming still fits just the visible observations.
+function visibleYRange(gd, labels = gd.layout.annotations || []) {
   const xr = gd.layout.xaxis && gd.layout.xaxis.range;
   const [x0, x1] = xr && !gd.layout.xaxis.autorange ? xr.map(String) : [null, null];
   let lo = Infinity, hi = -Infinity, hasBar = false;
@@ -463,22 +469,53 @@ function visibleYRange(gd) {
     });
   }
   if (!isFinite(lo)) return null;
+  if (!x0) {
+    for (const a of labels) {
+      lo = Math.min(lo, a.y);
+      hi = Math.max(hi, a.y);
+    }
+  }
   if (hasBar) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
   const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.05 || 1;
   return [hasBar && lo === 0 ? 0 : lo - pad, hasBar && hi === 0 ? 0 : hi + pad];
 }
+// Reserve one line per label even when outliers compress the bands.
+function spaceLabels(labels, [lo, hi], height) {
+  const visible = labels.filter(a => a.y >= lo && a.y <= hi).sort((a, b) => a.y - b.y);
+  const step = 16;
+  let bottom = 8;
+  return visible.map((a, i) => {
+    const pos = height * (a.y - lo) / (hi - lo);
+    const top = height - 8 - step * (visible.length - i - 1);
+    const placed = Math.min(top, Math.max(bottom, pos));
+    bottom = placed + step;
+    return { ...a, yshift: placed - pos };
+  });
+}
 function autoFitY(gd) {
   const isTime = gd.data.length && /^\d{4}-\d\d-\d\d$/.test(String(gd.data[0].x[0] ?? ""));
   if (!isTime) return;
-  const fit = () => { const r = visibleYRange(gd); if (r) Plotly.relayout(gd, { "yaxis.range": r }); };
+  const labels = (gd.layout.annotations || []).map(a => ({ ...a }));
+  gd._bandLabels = labels;                  // unshifted, so exports can re-space them for their size
+  const fit = () => {
+    const r = visibleYRange(gd, labels);
+    if (!r) return;
+    const changes = { "yaxis.range": r };
+    if (labels.length) {
+      const m = gd.layout.margin;
+      changes.annotations = spaceLabels(labels, r, gd.clientHeight - m.t - m.b);
+    }
+    Plotly.relayout(gd, changes);
+  };
   fit();
   gd.on("plotly_relayout", ev => {          // x zoom, pan, or double-click reset -> refit y
-    if (Object.keys(ev).some(k => k.startsWith("xaxis"))) fit();
+    if (ev.autosize || Object.keys(ev).some(k => k.startsWith("xaxis"))) fit();
   });
 }
 
 function plotCard(chartEl, traces, layout, extra = {}) {
-  Plotly.newPlot(chartEl, traces, layout, CONFIG).then(() => autoFitY(chartEl)).catch(() => {});
+  // Keep an unzoomed layout for expansion even after a card has been panned.
+  Plotly.newPlot(chartEl, traces, JSON.parse(JSON.stringify(layout)), CONFIG).then(() => autoFitY(chartEl)).catch(() => {});
   const c = chartEl.closest(".card");
   if (!c) return;
   c._spec = { traces, layout, ...extra };
@@ -487,8 +524,6 @@ function plotCard(chartEl, traces, layout, extra = {}) {
     b.title = "Open this chart on its own, with CSV and slide export";
     b.onclick = () => openModal(c);
     c.querySelector(".card-tools").appendChild(b);
-    const h = c.querySelector("h3");
-    h.classList.add("clickable"); h.title = "Open on its own"; h.onclick = () => openModal(c);
   }
 }
 
@@ -537,9 +572,16 @@ function seriesChart(parent, ids, opt = {}) {
     if (s.bar) traces.push({ x, y: w.v, name, type: "bar",
       marker: { color: w.v.map(v => v < 0 ? "#B42318" : COLORS[i]) },
       hovertemplate: `%{y:,.1f}<extra>${name}</extra>` });
-    else traces.push({ x, y: w.v, name, type: "scatter", mode: "lines",
-      line: { color: COLORS[i], width: ids.length > 1 ? 1.6 : 1.8 },
-      hovertemplate: `%{y:,.2f}<extra>${name}</extra>` });
+    else {
+      // Keep one trace for hover and exports. Only points with no line segment need a dot.
+      const sizes = w.v.map((v, j, values) =>
+        v != null && values[j - 1] == null && values[j + 1] == null ? 7 : 0);
+      const isolated = sizes.some(Boolean);
+      traces.push({ x, y: w.v, name, type: "scatter", mode: isolated ? "lines+markers" : "lines",
+        ...(isolated ? { marker: { size: sizes, color: COLORS[i], line: { width: 0 } } } : {}),
+        line: { color: COLORS[i], width: ids.length > 1 ? 1.6 : 1.8 },
+        hovertemplate: "%{y:,.2f}<extra>" + name + "</extra>" });
+    }
   });
 
   const sub = c.querySelector(".card-sub");
@@ -551,7 +593,7 @@ function seriesChart(parent, ids, opt = {}) {
       sub.innerHTML = `<span class="big">${fmt(s.k, cur.v)}</span><span title="Date of the latest observation on or before the as-of date">data ${nice(cur.d)}</span>` +
         (old ? `<span class="chip stale" title="Older than this series' normal release cadence">stale</span>` : "") +
         `<span class="chip ${zClass(z)}" title="Standard deviations from the ${state.lookback} average">z-score ${z >= 0 ? "+" : ""}${z.toFixed(2)}</span>` +
-        `<span>${state.lookback} average ${fmt(s.k, st.mean)} · std dev ${fmtSd(s.k, st.sd)}</span>`;
+        `<span>${state.lookback} avg ${fmt(s.k, st.mean)} · SD ${fmtSd(s.k, st.sd)}</span>`;
       if (!s.bar && w.d.length > 1) {
         bandInfo = { x0: iso(w.d[0]), x1: iso(w.d[w.d.length - 1]), mean: st.mean, sd: st.sd, kind: s.k };
         drawBands(shapes, annotations, bandInfo);
@@ -563,8 +605,20 @@ function seriesChart(parent, ids, opt = {}) {
       return `<span><i class="dot" style="background:${COLORS[i]}"></i>${name} <b>${cur ? fmt(S[id].k, cur.v) : "—"}</b></span>`;
     }).join("");
   }
+  // The missing October index also rules out the following October's YoY comparison.
+  const cpi = traces.filter((_, i) => ["CPIAUCSL", "CPILFESL"].includes(ids[i]));
+  const gapIn = month => cpi.some(t => t.x.some((x, j) => x.startsWith(month) && t.y[j] == null));
+  const oct25 = gapIn("2025-10"), oct26 = gapIn("2026-10");
+  if (oct25 || oct26) {
+    const note = el("span", "gap-note");
+    note.textContent = "The federal shutdown halted CPI collection in Oct 2025." +
+      (oct26 ? " No year-over-year comparison is available for Oct 2026." : "");
+    sub.appendChild(note);
+  }
   const suffix = kind === "rate" || kind === "pct" ? "%" : "";
-  plotCard(chartEl, traces, baseLayout({ shapes, annotations, yaxis: { ...baseLayout().yaxis, ticksuffix: suffix }, bargap: 0.15 }),
+  const margin = baseLayout().margin;
+  if (annotations.length) margin.r = 42;
+  plotCard(chartEl, traces, baseLayout({ margin, shapes, annotations, yaxis: { ...baseLayout().yaxis, ticksuffix: suffix }, bargap: 0.15 }),
            { bands: bandInfo, suffix });
   return c;
 }
@@ -922,8 +976,14 @@ const slug = t => t.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
 const ascii = t => t.replace(/→/g, "to").replace(/[−–]/g, "-").replace(/±/g, "+/-").replace(/\s+/g, " ").trim();
 const modalTitle = () => document.getElementById("m-title").textContent;
 const modalSub = () => ascii([...document.getElementById("m-sub").children]
+  .filter(e => !e.classList.contains("gap-note"))
   .map(e => e.textContent.trim()).filter(Boolean).join("  ·  "));
+const slideNote = () => document.querySelector("#m-sub .gap-note")?.textContent || "";
 const fileBase = () => `${slug(modalTitle())}_${iso(state.asOf)}`;
+// Everything an export takes from the open chart, read when the button is clicked: libraries load
+// and images render asynchronously, and another chart could be opened in the meantime.
+const exportText = () => ({ title: modalTitle(), sub: modalSub(), note: slideNote(), foot: footText(), base: fileBase() });
+const snapshot = figure => JSON.parse(JSON.stringify(figure));
 
 function openModal(c) {
   if (!c._spec) return;
@@ -933,7 +993,7 @@ function openModal(c) {
   document.getElementById("m-foot").textContent = footText();
   document.getElementById("modal").classList.add("open");
   const layout = JSON.parse(JSON.stringify(c._spec.layout));
-  layout.margin = { l: 64, r: 24, t: 16, b: 44 };
+  layout.margin = { l: 64, r: Math.max(24, layout.margin.r), t: 16, b: 44 };
   layout.font = { ...layout.font, size: 12 };
   const gd = document.getElementById("m-chart");
   Plotly.newPlot(gd, JSON.parse(JSON.stringify(c._spec.traces)), layout, CONFIG)
@@ -965,6 +1025,14 @@ function chartTable(spec) {
     bandCols,
   };
 }
+// The chart as it is on screen, at an export size. Band labels are nudged apart in pixels for the
+// on-screen height, so they are spaced again for the export's height.
+function exportFigure(gd, width, height) {
+  const layout = { ...gd.layout, width, height }, r = layout.yaxis && layout.yaxis.range;
+  if (gd._bandLabels && gd._bandLabels.length && r)
+    layout.annotations = spaceLabels(gd._bandLabels, r, height - layout.margin.t - layout.margin.b);
+  return { data: gd.data, layout };
+}
 function download(blob, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = name;
@@ -973,51 +1041,61 @@ function download(blob, name) {
 }
 
 async function exportChart(kind) {
-  const spec = modalCard._spec;
+  const spec = modalCard._spec, gd = document.getElementById("m-chart");
+  const text = { ...exportText(), table: chartTable(spec) }, base = text.base;   // table: bands as now
   if (kind === "csv") {
     const t = chartTable(spec);
     const cell = v => v == null ? "" : typeof v === "number" ? String(+v.toFixed(4))
       : /[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v;
     const csv = [t.head, ...t.rows].map(r => r.map(cell).join(",")).join("\n");
-    return download(new Blob([csv], { type: "text/csv" }), fileBase() + ".csv");
+    return download(new Blob([csv], { type: "text/csv" }), base + ".csv");
   }
   if (kind === "png") {
-    return Plotly.downloadImage("m-chart", { format: "png", width: 1600, height: 760, scale: 2, filename: fileBase() });
+    const url = await Plotly.toImage(snapshot(exportFigure(gd, 1600, 760)),
+                                     { format: "png", width: 1600, height: 760, scale: 2 });
+    return download(await (await fetch(url)).blob(), base + ".png");
   }
   if (kind === "pdf") {
+    const figure = snapshot(exportFigure(gd, 1500, 640));
     await loadLib("pdf");
-    const img = await Plotly.toImage("m-chart", { format: "jpeg", width: 1500, height: 640, scale: 2 });
+    const img = await Plotly.toImage(figure,
+                                     { format: "jpeg", width: 1500, height: 640, scale: 2 });
     const doc = new window.jspdf.jsPDF({ orientation: "landscape", unit: "in", format: [13.333, 7.5] });
     doc.setFillColor(11, 37, 69); doc.rect(0, 0, 13.333, 0.95, "F");
     doc.setFillColor(201, 162, 39); doc.rect(0, 0.95, 13.333, 0.05, "F");
     doc.setFont("helvetica", "bold"); doc.setFontSize(22); doc.setTextColor(255, 255, 255);
-    doc.text(ascii(modalTitle()), 0.5, 0.6);
+    doc.text(ascii(text.title), 0.5, 0.6);
     doc.setFontSize(12); doc.setTextColor(201, 162, 39); doc.text("UO CAPITAL", 12.83, 0.58, { align: "right" });
     doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(92, 107, 122);
-    doc.text(modalSub(), 0.5, 1.3, { maxWidth: 12.3 });
+    doc.text(text.sub, 0.5, 1.23, { maxWidth: 12.3 });
+    if (text.note) {
+      doc.setFontSize(9);
+      doc.text(text.note, 0.5, 1.43);
+    }
     doc.addImage(img, "JPEG", 0.5, 1.5, 12.33, 12.33 * 640 / 1500, undefined, "FAST");
-    doc.setFontSize(8); doc.text(ascii(footText()), 0.5, 7.2);
-    return doc.save(fileBase() + ".pdf");
+    doc.setFontSize(8); doc.text(ascii(text.foot), 0.5, 7.2);
+    return doc.save(base + ".pdf");
   }
   if (kind === "pptx") {
     await loadLib("pptx");
-    return pptxSlide(spec);
+    return pptxSlide(spec, text);
   }
 }
 
 // One branded slide with a native (editable) PowerPoint chart: right-click > Edit Data works
-function pptxSlide(spec) {
+async function pptxSlide(spec, text = exportText()) {
   const pptx = new window.PptxGenJS();
-  pptx.layout = "LAYOUT_WIDE"; pptx.author = "UO Capital"; pptx.title = modalTitle();
+  pptx.layout = "LAYOUT_WIDE"; pptx.author = "UO Capital"; pptx.title = text.title;
   const s = pptx.addSlide();
   const font = "Calibri";
   s.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.95, fill: { color: "0B2545" }, line: { color: "0B2545" } });
   s.addShape(pptx.ShapeType.rect, { x: 0, y: 0.95, w: 13.333, h: 0.05, fill: { color: "C9A227" }, line: { color: "C9A227" } });
-  s.addText(modalTitle(), { x: 0.5, y: 0.15, w: 9.3, h: 0.65, fontFace: font, fontSize: 24, bold: true, color: "FFFFFF", valign: "middle" });
+  s.addText(text.title, { x: 0.5, y: 0.15, w: 9.3, h: 0.65, fontFace: font, fontSize: 24, bold: true, color: "FFFFFF", valign: "middle" });
   s.addText("UO CAPITAL", { x: 9.8, y: 0.2, w: 3.0, h: 0.55, fontFace: font, fontSize: 14, bold: true, color: "C9A227", align: "right", valign: "middle" });
-  s.addText(modalSub(), { x: 0.5, y: 1.05, w: 12.3, h: 0.4, fontFace: font, fontSize: 12, color: "5C6B7A" });
+  s.addText(text.sub, { x: 0.5, y: 1.02, w: 12.3, h: 0.26, margin: 0, fit: "shrink", fontFace: font, fontSize: 11, color: "5C6B7A" });
+  if (text.note) s.addText(text.note, { x: 0.5, y: 1.29, w: 12.3, h: 0.19, margin: 0, fontFace: font, fontSize: 9, color: "5C6B7A" });
 
-  const t = chartTable(spec);
+  const t = text.table || chartTable(spec);
   const isDate = t.head[0] === "Date";
   const labels = t.rows.map(r => {                          // full dates like "09/19/24", so the chart's
     if (!isDate) return r[0];                               // data (Edit Data) keeps every observation's day
@@ -1025,7 +1103,7 @@ function pptxSlide(spec) {
     return `${m}/${d}/${y.slice(2)}`;
   });
   const series = spec.traces.map((tr, j) => ({ name: tr.name, labels, values: t.rows.map(r => r[1 + j]) }));
-  t.bandCols.forEach(([name], k) => series.push({ name, labels, values: t.rows.map(r => r[1 + spec.traces.length + k]) }));
+  t.bandCols.forEach(([name], k) => series.push({ name: name === "Average" ? "Avg" : name.replace(" Std Dev", "σ"), labels, values: t.rows.map(r => r[1 + spec.traces.length + k]) }));
   const hex = c => typeof c === "string" && c.startsWith("#") ? c.slice(1).toUpperCase() : "0B2545";
   const colors = spec.traces.map(tr => hex(tr.line?.color || tr.marker?.color));
   t.bandCols.forEach(([name]) => colors.push(name === "Average" ? "B7791F" : name.includes("1") ? "D9B44A" : "EBD9A0"));
@@ -1038,11 +1116,12 @@ function pptxSlide(spec) {
   const pad = (hi - lo) * 0.06 || Math.abs(hi) * 0.05 || 1;
   const step = 10 ** Math.floor(Math.log10((hi - lo + 2 * pad) / 5 || 1));
   const axisRange = isBar ? {} : { valAxisMinVal: Math.floor((lo - pad) / step) * step, valAxisMaxVal: Math.ceil((hi + pad) / step) * step };
-  s.addChart(isBar ? pptx.ChartType.bar : pptx.ChartType.line, series, {
+  const options = {
+    catAxisMajorTickMark: "none", catAxisMinorTickMark: "none",
     x: 0.5, y: 1.5, w: 12.33, h: 5.35, chartColors: colors, lineSize: 1.5, lineDataSymbol: "none",
-    showLegend: series.length > 1, legendPos: "t", legendFontSize: 10, legendFontFace: font,
-    catAxisLabelFrequency: Math.max(1, Math.ceil(labels.length / (isDate ? 30 : 10))), catAxisLabelFontSize: 9, valAxisLabelFontSize: 9,
-    catAxisLabelRotate: isDate ? 270 : 0,
+    showLegend: series.length > 1, legendPos: "t", legendFontSize: 9, legendFontFace: font,
+    catAxisLabelFrequency: Math.max(1, Math.ceil(labels.length / (isDate ? 12 : 10))), catAxisLabelFontSize: 9, valAxisLabelFontSize: 9,
+    catAxisLabelRotate: 0,
     catAxisLabelColor: "5C6B7A", valAxisLabelColor: "5C6B7A", catAxisLabelFontFace: font, valAxisLabelFontFace: font,
     valAxisLabelFormatCode: fmt, valGridLine: { color: "E4E7EB", size: 0.5 }, catGridLine: { style: "none" },
     // Blanks are real gaps (a missing release, or a maturity with no same-day yield) except in
@@ -1050,10 +1129,34 @@ function pptxSlide(spec) {
     // doesn't (Fed Funds publishes on weekends) and the lines are joined across them.
     displayBlanksAs: !isDate || spec.traces.length === 1 ? "gap" : "span", barGapWidthPct: 60, ...axisRange,
     showValue: isBar && labels.length <= 20, dataLabelFontSize: 9, dataLabelFormatCode: fmt, dataLabelColor: "5C6B7A",
+  };
+  // PowerPoint marker settings apply to an entire series. Overlay only isolated points.
+  const dots = [];
+  spec.traces.forEach((tr, i) => {
+    if (!Array.isArray(tr.marker?.size)) return;
+    const dates = new Set(tr.x.filter((_, j) => tr.marker.size[j] > 0));
+    dots.push({ type: pptx.ChartType.line,
+      data: [{ name: "Isolated observation", labels, values: t.rows.map(r => dates.has(r[0]) ? r[i+1] : null) }],
+      options: { lineDataSymbol: "circle", lineDataSymbolSize: 5, lineSize: 0, chartColors: [colors[i]] } });
   });
-  s.addText(footText(), { x: 0.5, y: 7.0, w: 12.3, h: 0.3, fontFace: font, fontSize: 9, color: "5C6B7A" });
-  return pptx.writeFile({ fileName: fileBase() + ".pptx" });
+  if (dots.length) s.addChart([{ type: pptx.ChartType.line, data: series }, ...dots], options);
+  else s.addChart(isBar ? pptx.ChartType.bar : pptx.ChartType.line, series, options);
+  s.addText(text.foot, { x: 0.5, y: 7.0, w: 12.3, h: 0.3, fontFace: font, fontSize: 9, color: "5C6B7A" });
+  const fileName = text.base + ".pptx";
+  if (!dots.length || !options.showLegend) return pptx.writeFile({ fileName });
+  // The dot overlays are separate series, so PowerPoint would list each in the legend. PptxGenJS
+  // can't hide one entry, so mark them deleted in the chart XML. Series are numbered in order
+  // across chart types, so the overlays follow the main series.
+  const zip = await window.JSZip.loadAsync(await pptx.write({ outputType: "arraybuffer" }));
+  const hide = dots.map((_, k) => series.length + k);
+  for (const name of Object.keys(zip.files).filter(n => /^ppt\/charts\/chart\d+\.xml$/.test(n)))
+    zip.file(name, hideLegendEntries(await zip.file(name).async("string"), hide));
+  download(await zip.generateAsync({ type: "blob",
+    mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" }), fileName);
 }
+// <c:legendEntry> must come right after <c:legendPos> in the chart XML
+const hideLegendEntries = (xml, idx) => xml.replace(/(<c:legendPos [^>]*\/>)/, "$1" +
+  idx.map(i => `<c:legendEntry><c:idx val="${i}"/><c:delete val="1"/></c:legendEntry>`).join(""));
 
 function render() {
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === state.tab));
