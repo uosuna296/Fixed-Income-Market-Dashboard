@@ -9,7 +9,11 @@ const html = readFileSync(process.argv[2], "utf8")
 const { window } = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://localhost/dashboard.html" });
 const doc = window.document;
 window.scrollTo = () => {};
-window.ResizeObserver = class { observe() {} };
+const resize = new WeakMap();
+window.ResizeObserver = class {
+  constructor(callback) { this.callback = callback; }
+  observe(node) { resize.set(node, this.callback); }
+};
 window.Plotly = {
   newPlot: (gd, traces) => { const e = typeof gd === "string" ? doc.getElementById(gd) : gd; e._fullLayout = {}; e.data = traces; e.layout = {}; e.on = () => {}; return Promise.resolve(e); },
   purge() {}, relayout() {}, react() {}, Plots: { resize: () => Promise.resolve() },
@@ -45,13 +49,36 @@ assert.equal(state.tab, "summary");
 const rowFor = id => [...doc.querySelectorAll("#main tr.link")].find(r => r.dataset.id === id);
 assert.equal(window.getComputedStyle(doc.querySelector(".table-wrap thead th")).position, "sticky");
 assert.equal(doc.querySelectorAll("#main tr.link").length, Object.keys(S).length);
+const wrap = doc.querySelector(".table-wrap");
+Object.defineProperty(wrap, "clientWidth", { value: 1062 });
+const table = wrap.querySelector("table");
+let width = 1115;
+Object.defineProperty(table, "offsetWidth", { get: () => width });
+resize.get(table)();
+assert.ok(wrap.classList.contains("scroll-x"));
+width = 980;
+resize.get(wrap)();
+assert.ok(!wrap.classList.contains("scroll-x"));
+const palette = window.getComputedStyle(doc.documentElement);
+function luminance(token) {
+  const rgb = token.match(/[a-f0-9]{2}/gi).map(v => parseInt(v, 16) / 255);
+  return rgb.reduce((sum, c, i) => sum + [0.2126, 0.7152, 0.0722][i] *
+    (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), 0);
+}
+for (const [fg, bg] of [["--muted", palette.getPropertyValue("--light")], ["--grey", palette.getPropertyValue("--bg")], ["--amber", "#FDF3DC"]]) {
+  assert.ok((luminance(bg) + 0.05) / (luminance(palette.getPropertyValue(fg)) + 0.05) >= 4.5);
+}
 // A row goes to the series' chart on its own page (not the pop-up), scrolled to and highlighted
 state.asOf = Date.UTC(2026, 10, 30) / 86400000;
-rowFor("CPIAUCSL").click();
+const seriesButton = rowFor("CPIAUCSL").querySelector("button");
+assert.equal(seriesButton.tabIndex, 0);
+seriesButton.focus();
+seriesButton.click();
 assert.ok(!modalOpen());
 assert.equal(state.tab, "inflation");
 let target = scrolledTo.at(-1);
 assert.equal(target.dataset.ids, "CPIAUCSL");
+assert.equal(doc.activeElement, target.querySelector(".expand"));
 assert.ok(target.classList.contains("flash"));
 assert.equal(target.querySelector("h3").title, "");
 target.querySelector("h3").click();
