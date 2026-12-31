@@ -20,7 +20,7 @@
          font: 13px/1.45 Inter, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
   header { background: var(--navy); color: #fff; padding: 18px 28px 0; border-bottom: 3px solid var(--gold); }
   .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  .brand h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  .brand h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
   .brand .firm { color: var(--gold); font-weight: 600; letter-spacing: 0.12em; font-size: 12px; }
   .brand .meta { color: #A9B8CC; font-size: 12px; }
   nav { display: flex; gap: 4px; margin-top: 16px; overflow-x: auto; }
@@ -47,6 +47,7 @@
   .btn { border: 1px solid #CBD2D9; background: #fff; border-radius: 6px; padding: 6px 12px; font: 500 12px Inter, sans-serif; cursor: pointer; }
   .btn:hover { border-color: var(--navy); }
   .btn.step { padding: 6px 8px; font-size: 10px; color: var(--grey); }
+  button[aria-disabled="true"] { opacity: 0.65; cursor: progress; }
   .btn:disabled { opacity: 0.4; cursor: default; }
   .asof-note { font-size: 12px; color: var(--amber); background: #FDF3DC; border-radius: 6px; padding: 4px 8px; display: none; }
   .asof-note.show { display: inline-block; }
@@ -68,10 +69,15 @@
   .expand { border: 1px solid #CBD2D9; background: #fff; color: var(--navy); border-radius: 6px; padding: 4px 8px;
             font: 500 12px Inter, sans-serif; cursor: pointer; white-space: nowrap; }
   .expand:hover { border-color: var(--gold); background: #FBF6E6; }
+  /* Pressed: answer on pointer-down, not only on hover */
+  .btn:active:not(:disabled, [aria-disabled="true"]), .seg button:active, .expand:active { background: var(--light); }
+  .btn.primary:active:not(:disabled, [aria-disabled="true"]), .btn.reset:active, .seg button.on:active { background: #071A33; }
+  nav button:active { color: var(--gold); }
   .card-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .presets { display: inline-flex; gap: 4px; }
   .modal { position: fixed; inset: 0; background: rgba(11,37,69,0.55); z-index: 50; display: none; align-items: center; justify-content: center; padding: 24px; }
   .modal.open { display: flex; }
+  .modal.closing { pointer-events: none; }
   .modal-box { overflow-y: auto; background: #fff; border-radius: 12px; width: min(1400px, 100%); max-height: 100%; display: flex; flex-direction: column;
                padding: 20px 24px 16px; box-shadow: 0 16px 48px rgba(11,37,69,0.18); }
   .modal-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; border-bottom: 2px solid var(--gold); padding-bottom: 12px; }
@@ -206,8 +212,8 @@
   <button class="btn reset" id="reset-all" title="Reset dates, lookback, bands, comparisons and inputs on every chart">↺ Reset all</button>
 </div>
 
-<div class="modal" id="modal" aria-hidden="true">
-  <div class="modal-box">
+<div class="modal" id="modal">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="m-title">
     <div class="modal-head">
       <div><div class="firm-sm">UO CAPITAL</div><h2 id="m-title"></h2><div class="card-sub" id="m-sub"></div></div>
       <div class="modal-actions">
@@ -215,7 +221,7 @@
         <button class="btn" data-export="png">⬇ PNG</button>
         <button class="btn primary" data-export="pptx">PowerPoint slide</button>
         <button class="btn primary" data-export="pdf">PDF slide</button>
-        <button class="btn close" id="m-close" title="Close (Esc)">✕</button>
+        <button class="btn close" id="m-close" title="Close (Esc)" aria-label="Close">✕</button>
       </div>
     </div>
     <div id="m-chart"></div>
@@ -1029,22 +1035,88 @@ const snapshot = figure => JSON.parse(JSON.stringify(figure));
 
 function openModal(c) {
   if (!c._spec) return;
+  const seq = ++modalSeq, m = document.getElementById("modal");
   modalCard = c;
+  modalOpener = c.querySelector(".expand");
   document.getElementById("m-title").textContent = c.querySelector("h3").textContent;
   document.getElementById("m-sub").innerHTML = c.querySelector(".card-sub").innerHTML;
   document.getElementById("m-foot").textContent = footText();
-  document.getElementById("modal").classList.add("open");
+  m.removeAttribute("inert");
+  m.classList.remove("closing");
+  m.classList.add("open");
+  setPageInert(true);
+  document.getElementById("m-close").focus({ preventScroll: true });
   const layout = JSON.parse(JSON.stringify(c._spec.layout));
   layout.margin = { l: 64, r: Math.max(24, layout.margin.r), t: 16, b: 44 };
   layout.font = { ...layout.font, size: 12 };
   const gd = document.getElementById("m-chart");
-  Plotly.newPlot(gd, JSON.parse(JSON.stringify(c._spec.traces)), layout, CONFIG)
-    .then(() => Plotly.Plots.resize(gd)).then(() => autoFitY(gd)).catch(() => {});
+  const drawn = Plotly.newPlot(gd, JSON.parse(JSON.stringify(c._spec.traces)), layout, CONFIG);
+  // Size the chart for the final box once it has finished growing
+  Promise.all([drawn, modalMotion(true, modalOpener)])
+    .then(() => seq === modalSeq && Plotly.Plots.resize(gd)).then(() => seq === modalSeq && autoFitY(gd)).catch(() => {});
+}
+// ---------- Chart window: a real dialog that grows out of its Expand button and shrinks back into it ----------
+let modalOpener = null, modalSeq = 0, modalAnims = [];
+const reduceMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// While the dialog is open the page behind it is inert: Tab stays inside, screen readers see only the dialog
+let inerted = [];
+function setPageInert(on) {
+  if (on) {
+    for (const n of document.body.children) {
+      if (n.id === "modal" || n.id === "toast" || n.tagName === "SCRIPT" || n.hasAttribute("inert")) continue;
+      n.setAttribute("inert", "");
+      inerted.push(n);
+    }
+  } else {
+    inerted.forEach(n => n.removeAttribute("inert"));
+    inerted = [];
+  }
+}
+// Keep the same timelines through interruptions. Playing backwards at time zero
+// would rewind to the last frame, flashing the fully open dialog before closing.
+function modalMotion(opening, opener) {
+  const m = document.getElementById("modal"), box = m.querySelector(".modal-box");
+  if (!box.animate) return null;
+  if (modalAnims.length) {
+    const time = modalAnims[0].currentTime ?? 0;
+    if (!opening && time <= 0) return null;
+    for (const animation of modalAnims) {
+      animation.playbackRate = opening ? 1 : -240 / 180;
+      animation.currentTime = time;
+      if (opening && time >= 240) animation.finish();
+      else animation.play();
+    }
+    return Promise.all(modalAnims.map(a => a.finished)).catch(() => {});
+  }
+  if (!opening) return null;
+  if (opening && opener?.isConnected) {
+    const b = box.getBoundingClientRect(), t = opener.getBoundingClientRect();
+    box.style.transformOrigin = `${t.left + t.width / 2 - b.left}px ${t.top + t.height / 2 - b.top}px`;
+  }
+  const timing = { duration: 240, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "both" };
+  modalAnims = [
+    m.animate({ backgroundColor: ["rgba(11,37,69,0)", "rgba(11,37,69,0.55)"] }, timing),
+    box.animate(reduceMotion() ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["scale(0.92)", "none"] }, timing),
+  ];
+  return Promise.all(modalAnims.map(a => a.finished)).catch(() => {});
 }
 function closeModal() {
-  document.getElementById("modal").classList.remove("open");
-  Plotly.purge("m-chart");
-  modalCard = null;
+  if (!modalCard) return;
+  const m = document.getElementById("modal"), seq = ++modalSeq, back = modalOpener;
+  modalCard = modalOpener = null;
+  m.setAttribute("inert", "");
+  setPageInert(false);
+  m.classList.add("closing");                          // clicks go to the page while it shrinks away
+  if (back?.isConnected && !back.disabled) back.focus({ preventScroll: true });
+  const done = () => {
+    if (seq !== modalSeq) return;                      // reopened meanwhile
+    m.classList.remove("open", "closing");
+    Plotly.purge("m-chart");
+    modalAnims.forEach(a => a.cancel());
+    modalAnims = [];
+  };
+  const motion = modalMotion(false);
+  motion ? motion.then(done) : done();
 }
 
 // The chart's data as a table: one row per date (or category), one column per line, plus band levels
@@ -1257,10 +1329,11 @@ function refit(root) {
     render();
   };
   document.querySelectorAll("[data-export]").forEach(b => b.onclick = async () => {
-    const label = b.textContent; b.disabled = true; b.textContent = "Working…";
+    if (!modalCard || b.hasAttribute("aria-disabled")) return;
+    const label = b.textContent; b.setAttribute("aria-disabled", "true"); b.textContent = "Working…";
     try { await exportChart(b.dataset.export); document.getElementById("m-foot").textContent = footText(); }
     catch (e) { document.getElementById("m-foot").textContent = "Export failed: " + e.message; }
-    finally { b.disabled = false; b.textContent = label; }
+    finally { b.removeAttribute("aria-disabled"); b.textContent = label; }
   });
   document.getElementById("m-close").onclick = closeModal;
   document.getElementById("modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });

@@ -79,6 +79,35 @@ assert.equal(state.tab, "inflation");
 let target = scrolledTo.at(-1);
 assert.equal(target.dataset.ids, "CPIAUCSL");
 assert.equal(doc.activeElement, target.querySelector(".expand"));
+// Exercise the animation path without depending on wall-clock timers in jsdom.
+{
+  const animations = [];
+  const modal = window.document.getElementById("modal");
+  const close = window.document.getElementById("m-close");
+  const expand = target.querySelector(".expand");
+  window.Element.prototype.animate = () => {
+    const a = { currentTime: 0, finished: new Promise(() => {}), play() {}, cancel() {} };
+    animations.push(a);
+    return a;
+  };
+  expand.click();
+  close.click();
+  assert.ok(!modal.classList.contains("open"), "close before first paint must not rewind");
+  expand.click();
+  const pair = animations.slice(-2);
+  pair.forEach(a => a.currentTime = 120);
+  close.click();
+  assert.ok(pair.every(a => a.playbackRate < 0));
+  assert.ok(modal.hasAttribute("inert"));
+  pair.forEach(a => a.currentTime = 75);
+  expand.click();
+  assert.equal(animations.length, 4, "reopen must reuse the same two timelines");
+  assert.ok(pair.every(a => a.currentTime === 75 && a.playbackRate > 0));
+  assert.ok(!modal.hasAttribute("inert"));
+  pair.forEach(a => a.currentTime = 0);
+  close.click();
+  delete window.Element.prototype.animate;
+}
 assert.ok(target.classList.contains("flash"));
 assert.equal(target.querySelector("h3").title, "");
 target.querySelector("h3").click();
@@ -109,6 +138,11 @@ const note = target.querySelector(".gap-note").textContent;
 assert.match(note, /shutdown.*Oct 2025.*Oct 2026/);
 target.querySelector(".expand").click();
 assert.ok(modalOpen());
+// A real dialog: focus moves in and the page behind is inert
+assert.equal($("modal").querySelector('[role="dialog"]').getAttribute("aria-labelledby"), "m-title");
+assert.ok(!$("modal").hasAttribute("aria-hidden"));
+assert.equal(doc.activeElement, $("m-close"));
+assert.ok(doc.querySelector("main").hasAttribute("inert"));
 assert.equal($("m-sub").querySelector(".gap-note").textContent, note);
 assert.equal($("m-chart").data[0].marker.size.at(-1), cpi.marker.size.at(-1));
 // The PowerPoint dot for November is its own series, hidden from the legend
@@ -130,6 +164,9 @@ assert.equal(app.hideLegendEntries('<c:legendPos val="t"/><c:overlay val="0"/>',
   '<c:legendPos val="t"/><c:legendEntry><c:idx val="2"/><c:delete val="1"/></c:legendEntry>' +
   '<c:legendEntry><c:idx val="3"/><c:delete val="1"/></c:legendEntry><c:overlay val="0"/>');
 $("m-close").click();
+// ...and closing frees the page and hands focus back to the Expand button that opened it
+assert.ok(!modalOpen() && !doc.querySelector("main").hasAttribute("inert"));
+assert.equal(doc.activeElement, target.querySelector(".expand"));
 state.asOf = D.latest;
 // A Rates-group series with no chart of its own opens in the Rates page's series explorer
 app.goTab("summary");
